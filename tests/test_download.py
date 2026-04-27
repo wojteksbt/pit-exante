@@ -7,8 +7,6 @@ import sys
 from io import BytesIO
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -32,17 +30,20 @@ class TestFetchSymbolMetadata:
     """fetch_symbol_metadata returns parsed JSON with symbolType."""
 
     def test_returns_symbolType_for_cfd(self, monkeypatch):
-        body = json.dumps({
-            "symbolId": "ARCTURUS.US",
-            "symbolType": "CFD",
-            "name": "Example Fund",
-            "currency": "USD",
-        }).encode()
+        body = json.dumps(
+            {
+                "symbolId": "ARCTURUS.US",
+                "symbolType": "CFD",
+                "name": "Example Fund",
+                "currency": "USD",
+            }
+        ).encode()
 
         def fake_urlopen(req):
             return _FakeResponse(body)
 
         import download_transactions
+
         monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
 
         result = download_transactions.fetch_symbol_metadata("ARCTURUS.US")
@@ -50,16 +51,19 @@ class TestFetchSymbolMetadata:
         assert result["symbolId"] == "ARCTURUS.US"
 
     def test_returns_symbolType_for_stock(self, monkeypatch):
-        body = json.dumps({
-            "symbolId": "ARCTURUS.ARCA",
-            "symbolType": "STOCK",
-            "name": "Example Fund",
-        }).encode()
+        body = json.dumps(
+            {
+                "symbolId": "ARCTURUS.ARCA",
+                "symbolType": "STOCK",
+                "name": "Example Fund",
+            }
+        ).encode()
 
         def fake_urlopen(req):
             return _FakeResponse(body)
 
         import download_transactions
+
         monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
 
         result = download_transactions.fetch_symbol_metadata("ARCTURUS.ARCA")
@@ -72,6 +76,7 @@ class TestFetchSymbolMetadata:
             raise HTTPError(req.full_url, 404, "Not Found", {}, BytesIO(b""))
 
         import download_transactions
+
         monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
 
         result = download_transactions.fetch_symbol_metadata("DELISTED.X")
