@@ -1108,6 +1108,33 @@ class TestPit38SciezkaBPit8c:
         with pytest.raises(Pit8CReconciliationError, match="zerowe poz. 35/36"):
             self._render(r)
 
+    def test_warn_when_income_corr_negative(self):
+        # tool < PIT-8C income — broker zawyżył; tool wins ale WARN
+        r = self._make_report(papiery_inc="26000.00", pit8c_inc="27118.00")
+        text = self._render(r)
+        assert "Tool niższy niż PIT-8C — broker zawyżył przychód" in text
+        assert "uzasadnienie metodologiczne" in text
+
+    def test_no_warn_when_income_corr_positive(self):
+        # When tool > PIT-8C, no negative-corr WARN (only breakdown line)
+        r = self._make_report(papiery_inc="34686.18", pit8c_inc="34500.00")
+        text = self._render(r)
+        assert "broker zawyżył przychód" not in text
+
+    def test_warn_when_cost_corr_negative(self):
+        # tool < PIT-8C cost — broker zawyżył; możliwy bug klasyfikatora
+        r = self._make_report(papiery_cost="28000.00", pit8c_cost="28562.00")
+        text = self._render(r)
+        assert "możliwy bug klasyfikatora" in text
+        assert "STOCK→CFD" in text
+
+    def test_no_warn_when_cost_corr_positive(self):
+        # cost_corr > 0 → broszura citation, NIE klasyfikator WARN
+        r = self._make_report(papiery_cost="37208.01", pit8c_cost="36000.00")
+        text = self._render(r)
+        assert "Broszura MF" in text
+        assert "możliwy bug klasyfikatora" not in text
+
     def test_no_abort_when_pit8c_zero_zero_and_tool_zero(self):
         # zero/zero + tool zero is degenerate but consistent (no abort)
         r = self._make_report(
