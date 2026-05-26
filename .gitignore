@@ -13,5 +13,12 @@ __pycache__/
 
 # Personal working files — never commit
 docs/internal/
+docs/legal/
 tests/personal/
 .personal-amounts
+
+# Claude Code
+.claude/
+
+# Python build artifacts
+*.egg-info/
