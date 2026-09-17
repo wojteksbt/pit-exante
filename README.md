@@ -28,7 +28,7 @@ Ten program wspiera rozliczenie, ale **nie zastępuje doradztwa podatkowego**. W
 
 ## Wymagania
 
-- Python 3.10+
+- Python w wersji minimalnej z `pyproject.toml` (klucz `requires-python`)
 - Konto Exante z dostępem do API (wygeneruj w panelu: Account > API Access)
 - VPN do Polski jeśli API blokuje Twój region
 
