@@ -63,7 +63,6 @@ def upo_rate(country: str) -> Decimal:
 def is_below_upo_threshold(country: str, events: list[DividendEvent]) -> bool:
     """Czy kraj jest w branch'u "no cap clamping" dla limitu z art. 30a ust. 9.
 
-
     """
     gross_orig = sum((e.gross_amount for e in events), Decimal("0"))
     paid_orig = sum((e.tax_withheld for e in events), Decimal("0"))

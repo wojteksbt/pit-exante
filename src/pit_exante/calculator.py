@@ -267,8 +267,6 @@ def _handle_tax_withheld(
     unlinked_tax_entries: list[Transaction],
 ) -> None:
 
-
-
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
     nbp_rate = get_rate(t.currency, tx_date)

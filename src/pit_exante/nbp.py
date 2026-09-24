@@ -110,7 +110,6 @@ def _fetch_from_api(currency: str, d: date) -> Decimal | None:
 
 def get_rate(currency: str, transaction_date: date) -> Decimal:
 
-
     cur = currency.upper()
     if cur == "PLN":
         return Decimal("1")

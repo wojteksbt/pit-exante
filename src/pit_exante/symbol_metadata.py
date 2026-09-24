@@ -1,6 +1,5 @@
 """
 
-
 FX is intentionally NOT in EXANTE_TYPE_TO_KIND. Manual currency exchange at
 broker (EUR/USD.E.FX with sum=0 P&L, only commission booked) is handled
 directly in calculator.py — the resulting fee event gets kind=SECURITY because

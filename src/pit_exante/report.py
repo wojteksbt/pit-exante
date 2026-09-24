@@ -64,7 +64,6 @@ def _pit38_total_to_pay_position(year: int) -> int:
 def _pit38_section_c_positions(year: int) -> dict[str, int]:
     """PIT-38 sekcja C — numeracja pól wg wariantu formularza.
 
-
     Wariant 18 wiersz 1 (poz. 20-21) jest auto-pre-fillowany przez US z PIT-8C
     cz. D wystawionego przez brokera; tool nie wpisuje tam wartości — tylko
     porównuje je z własnym wyliczeniem (papiery_wart_*).
@@ -94,7 +93,6 @@ def _pit38_section_c_positions(year: int) -> dict[str, int]:
 
 def _pit38_section_d_positions(year: int) -> dict[str, int]:
     """PIT-38 sekcja D (Obliczenie zobowiązania, art. 30b ust. 1) — numeracja.
-
 
     Zaokrąglenia (te same w obu wariantach):
     - 'podstawa': pełne zł (po zaokrągleniu)
@@ -314,7 +312,6 @@ def _render_loss_carryforward_note(
 ) -> list[str]:
     """Nuta informacyjna o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
 
-
     """
     if razem_pl == 0:
         return []
@@ -399,7 +396,6 @@ def _render_pit38_filling_instructions(
     all_reports: list[YearReport],
 ) -> list[str]:
     """Konkretne instrukcje wypełnienia PIT-38, year-aware.
-
 
     """
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)

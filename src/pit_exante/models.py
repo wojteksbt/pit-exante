@@ -34,7 +34,6 @@ class TaxCategory(Enum):
 
 class InstrumentKind(Enum):
 
-
     SECURITY = "security"
     DERIVATIVE = "derivative"
     OTHER_SOURCES = "other_sources"
@@ -131,7 +130,6 @@ class DividendEvent:
 
 @dataclass
 class CountryDividend:
-
 
     country: str
     income_pln: Decimal = Decimal("0")
