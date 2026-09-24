@@ -1,6 +1,6 @@
 # PIT Exante
 
-Kalkulator polskiego podatku PIT dla inwestorów korzystających z brokera [Exante](https://exante.eu). Generuje dane do formularzy **PIT-38** (zyski kapitałowe, papiery wartościowe + instrumenty pochodne/CFD) oraz **PIT-36/PIT-ZG** (dywidendy zagraniczne) osobno dla każdego roku podatkowego.
+Kalkulator polskiego podatku PIT dla inwestorów korzystających z brokera [Exante](https://exante.eu). Generuje dane do formularza **PIT-38** (zyski kapitałowe z papierów wartościowych i CFD, dywidendy zagraniczne w sekcji G, załączniki PIT/ZG dla dochodów z art. 30b) oraz **PIT-36** (zwroty od brokera jako inne źródła) osobno dla każdego roku podatkowego.
 
 ## Co robi
 
@@ -8,15 +8,15 @@ Kalkulator polskiego podatku PIT dla inwestorów korzystających z brokera [Exan
 - Przelicza każdą transakcję na PLN po kursie NBP z ostatniego dnia roboczego poprzedzającego datę transakcji (art. 11a ust. 1-2 ustawy o PIT)
 - Oblicza zyski/straty metodą **FIFO** osobno per instrument, z obsługą stock split, reverse split, corporate actions, rolloverów (swap overnight) i forexu
 - Klasyfikuje instrumenty jako **papiery wartościowe** (akcje, ETF) vs **instrumenty pochodne** (CFD) na podstawie `symbolType` z API Exante
-- Grupuje dywidendy po kraju źródła dla PIT-ZG z automatycznym rozliczeniem podatku pobranego u źródła
+- Grupuje dywidendy po kraju źródła i rozlicza podatek pobrany u źródła (limit UPO) do PIT-38 sekcji G
 - Generuje raport tekstowy per rok + zbiorczy CSV
 
 ## Dlaczego ten projekt, skoro Exante wystawia PIT-8C?
 
 Raport Exante w formacie PIT-8C ma konkretne rozbieżności z polskimi przepisami. Ten program je adresuje:
 
-1. **CFD w ogóle nie ma w raporcie Exante.** PIT-8C od Exante zawiera wyłącznie papiery wartościowe (akcje, ETF — pozycje 23-24, które w PIT-38 idą do wiersza 1). Instrumenty pochodne (CFD — pozycje 27-28, wiersz 3 PIT-38) są w raporcie pominięte, mimo że podatnik musi je rozliczyć. Program pobiera wszystkie transakcje CFD z API Exante (`symbolType: "CFD"`), liczy FIFO oraz rollovery (swap overnight) i pokazuje je osobno — jest to jedyne źródło danych do wiersza 3 PIT-38.
-2. **Dywidendy zagraniczne.** PIT-8C to formularz dla zysków kapitałowych (art. 30b). Dywidendy (art. 30a) rozlicza się na PIT-36 z załącznikiem PIT-ZG per kraj źródła — w raporcie Exante ich nie ma w ogóle. Program pobiera z API transakcje DIVIDEND oraz TAX/US TAX (podatek u źródła), grupuje per kraj (USA, Kanada, itd.) i liczy podatek do dopłaty w Polsce z uwzględnieniem art. 30a ust. 9 (odliczenie do wysokości polskiego podatku).
+1. **CFD.** Program pobiera wszystkie transakcje CFD z API Exante (`symbolType: "CFD"`), liczy FIFO oraz rollovery (swap overnight) i pokazuje je osobno. Za lata do 2024 papiery wartościowe i CFD trafiają razem do PIT-38 sekcji C, wiersz 2 „Inne przychody” (poz. 22-23). Od roku 2025 Exante ujmuje CFD netto w wierszu 3 PIT-8C, razem z akcjami w poz. 35/36, a urząd wstępnie wypełnia nimi PIT-38 wiersz 1 (poz. 20-21) — program drukuje własne wyliczenie do porównania z tym prefillem, wiersz 2 zostaje pusty.
+2. **Dywidendy zagraniczne.** PIT-8C to formularz dla zysków kapitałowych (art. 30b), dywidend (art. 30a) w nim nie ma. Program pobiera z API transakcje DIVIDEND oraz TAX/US TAX (podatek u źródła), grupuje per kraj (USA, Kanada, itd.) i liczy podatek do dopłaty w Polsce z uwzględnieniem art. 30a ust. 9 (odliczenie do wysokości polskiego podatku) — do PIT-38 sekcji G. PIT/ZG dotyczy dochodów z art. 30b, nie dywidend.
 3. **Forex (wymiana EUR/USD u brokera).** Ręczna konwersja walut nie jest zdarzeniem podatkowym dla osoby fizycznej (art. 24c dotyczy działalności gospodarczej), ale Exante raportuje ją jako TRADE. Program pomija te pozycje i zalicza wyłącznie prowizję jako koszt.
 4. **Kurs NBP dla kosztu nabycia.** Exante przelicza koszt nabycia papieru po kursie NBP z dnia sprzedaży, nie z dnia zakupu. Ustawa (art. 11a ust. 2) wymaga kursu średniego NBP z ostatniego dnia roboczego poprzedzającego **dzień poniesienia kosztu** (czyli dzień zakupu), nie dzień powstania przychodu. Dla długo utrzymywanej pozycji różnica kursowa między tymi dwoma dniami przekłada się na istotną korektę w PIT-8C — zwykle zaniżone koszty. Program liczy każdy lot FIFO po kursie z D-1 przed datą jego zakupu i zachowuje ten kurs w kolejce aż do sprzedaży.
 
@@ -70,7 +70,7 @@ Opcjonalne flagi:
 
 ### 3. Sprawdź wyniki
 
-Raport per rok: `output/pit_YYYY.txt` (sformatowane sekcje PIT-38 + PIT-36/PIT-ZG).
+Raport per rok: `output/pit_YYYY.txt` (sformatowane sekcje PIT-38, załączniki PIT/ZG i PIT-36).
 Zbiorczy CSV: `output/pit_all.csv`.
 
 ## Testy
@@ -103,8 +103,8 @@ src/pit_exante/
 |---|---|---|
 | TRADE (BUY/SELL) | Zdarzenie FIFO | PIT-38 (papiery lub pochodne wg symbolType) |
 | COMMISSION | Koszt uzyskania przychodu | PIT-38 |
-| DIVIDEND | Przychód | PIT-36 + PIT-ZG (per kraj) |
-| TAX / US TAX | Podatek u źródła | odliczenie w PIT-ZG |
+| DIVIDEND | Przychód | PIT-38 sekcja G (per kraj) |
+| TAX / US TAX | Podatek u źródła | odliczenie w PIT-38 sekcja G (limit UPO) |
 | STOCK SPLIT | Modyfikacja FIFO (quantity × ratio, price / ratio) | neutralne podatkowo |
 | CORPORATE ACTION | Reverse split + fractional cash payment | FIFO + sprzedaż ułamka |
 | ROLLOVER | Swap overnight (CFD) | koszt lub przychód (instrumenty pochodne) |
