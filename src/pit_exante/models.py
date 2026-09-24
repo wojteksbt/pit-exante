@@ -1,4 +1,3 @@
-"""Data models for PIT Exante calculator."""
 
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ _Q2 = Decimal("0.01")
 
 
 def to_pln(amount: Decimal, rate: Decimal) -> Decimal:
-    """Convert to PLN and round to grosze (Exante per-component rounding)."""
     return (amount * rate).quantize(_Q2, rounding=ROUND_HALF_UP)
 
 
@@ -35,14 +33,7 @@ class TaxCategory(Enum):
 
 
 class InstrumentKind(Enum):
-    """Tax classification driver.
 
-    - SECURITY: art. 30b ust. 1 → PIT-8C poz. 35/36, PIT-38 sekcja C wiersz 1 (akcje, ETF, obligacje, fundusze)
-    - DERIVATIVE: art. 30b ust. 1 → PIT-8C poz. 37/38, PIT-38 sekcja C wiersz 1 razem (CFD, futures, opcje)
-    - OTHER_SOURCES: art. 20 ust. 1 → PIT-36 sekcja D wiersz "Inne źródła" (zwroty broker, świadczenia peryferyjne).
-      ADR-0009: REIMBURSEMENT (i ekonomicznie podobne, jeśli zostaną świadomie dopisane)
-      idą tutaj, nie do PIT-38 art. 17. Konsystencja niezależna od kwoty.
-    """
 
     SECURITY = "security"
     DERIVATIVE = "derivative"
@@ -54,7 +45,6 @@ class UnknownInstrumentError(KeyError):
 
 
 class UnknownTypeError(ValueError):
-    """Raised when symbolType is not in EXANTE_TYPE_TO_KIND mapping."""
 
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
@@ -69,10 +59,10 @@ class UnknownTypeError(ValueError):
 class Transaction:
     uuid: str
     timestamp: int  # ms since epoch
-    value_date: date | None  # from valueDate
-    account_id: str  # e.g. XXX0000.001 / XXX0000.002
+    value_date: date | None
+    account_id: str
     symbol_id: str | None
-    operation_type: str  # TRADE, COMMISSION, etc.
+    operation_type: str
     sum: Decimal  # quantity (TRADE) or amount
     transaction_price: Decimal | None
     asset: str  # instrument or currency
@@ -80,7 +70,7 @@ class Transaction:
     order_id: str | None
     parent_uuid: str | None
     comment: str | None
-    id: int  # Exante transaction ID
+    id: int
 
 
 @dataclass
@@ -94,12 +84,10 @@ class FifoLot:
 
     @property
     def total_cost(self) -> Decimal:
-        """Total cost in original currency including commission."""
         return self.quantity * (self.price_per_unit + self.commission_per_unit)
 
     @property
     def total_cost_pln(self) -> Decimal:
-        """Total cost in PLN."""
         return self.total_cost * self.nbp_rate
 
 
@@ -108,17 +96,16 @@ class TaxEvent:
     date: date
     symbol: str
     account_id: str
-    event_type: str  # "sell", "dividend", "rollover_cost", "rollover_income", "fee", "fractional_cash"
+    event_type: str
     income_original: Decimal  # in original currency
     cost_original: Decimal
     income_pln: Decimal
     cost_pln: Decimal
     currency: str
     nbp_rate: Decimal
-    details: str  # description for report
+    details: str
     kind: InstrumentKind = None  # type: ignore[assignment]
-    # Set in calculator: SECURITY for stock/etf trades + commissions + fx fees;
-    # DERIVATIVE for CFD trades + rollovers. Default None to allow gradual
+    # Default None to allow gradual
     # migration of existing tests that construct TaxEvent without kind.
 
     def __post_init__(self):
@@ -139,25 +126,18 @@ class DividendEvent:
     nbp_rate: Decimal
     comment: str
     country: str = ""
-    # Set by calculator after country-level aggregation. Greedy-by-date
-    # allocation of CountryDividend.tax_to_deduct_pln — guarantees
-    # Σ events.deduct_pln == cd.tax_to_deduct_pln by construction.
     deduct_pln: Decimal | None = None
 
 
 @dataclass
 class CountryDividend:
-    """Per-country aggregate for dividend tax (art. 30a ust. 9 ustawy o PIT).
 
-    tax_to_deduct_pln = min(tax_paid_pln, upo_rate(country) × income_pln)
-    — czyli "podatek do odliczenia" zgodnie z limitem UPO.
-    """
 
     country: str
     income_pln: Decimal = Decimal("0")
     tax_paid_pln: Decimal = Decimal("0")  # WHT faktycznie zapłacony za granicą
-    tax_due_pln: Decimal = Decimal("0")  # 19% × income (per-record quantize)
-    tax_to_deduct_pln: Decimal = Decimal("0")  # min(tax_paid, upo_rate × income)
+    tax_due_pln: Decimal = Decimal("0")
+    tax_to_deduct_pln: Decimal = Decimal("0")
     events: list[DividendEvent] = field(default_factory=list)
 
 
@@ -170,23 +150,18 @@ class YearReport:
     pit38_profit_loss: Decimal = Decimal("0")
     pit38_tax: Decimal = Decimal("0")
     pit38_events: list[TaxEvent] = field(default_factory=list)
-    # PIT-38 wiersz 1 — papiery wartościowe (PIT-8C poz. 23-24)
     papiery_wart_income: Decimal = Decimal("0")
     papiery_wart_cost: Decimal = Decimal("0")
     papiery_wart_events: list[TaxEvent] = field(default_factory=list)
-    # PIT-38 wiersz 3 — instrumenty pochodne (PIT-8C poz. 27-28)
     pochodne_income: Decimal = Decimal("0")
     pochodne_cost: Decimal = Decimal("0")
     pochodne_events: list[TaxEvent] = field(default_factory=list)
-    # PIT-36 sekcja D wiersz "Inne źródła" (art. 20 ust. 1) — zwroty broker / świadczenia peryferyjne
-    # Konsystentna reguła (ADR-0009): REIMBURSEMENT i pokrewne lądują tu, nie w PIT-38.
     pit36_inne_zrodla_income_pln: Decimal = Decimal("0")
     pit36_inne_zrodla_events: list[TaxEvent] = field(default_factory=list)
-    # PIT-38 sekcja G + PIT/ZG — dywidendy zagraniczne
-    dividends_income_pln: Decimal = Decimal("0")  # poz. 45 input — dywidendy brutto
+    dividends_income_pln: Decimal = Decimal("0")
     dividends_tax_paid_pln: Decimal = Decimal("0")  # WHT zapłacony za granicą (informacyjnie)
-    dividends_tax_due_pln: Decimal = Decimal("0")  # poz. 45 — podatek PL (19%)
-    dividends_tax_to_deduct_pln: Decimal = Decimal("0")  # poz. 46 — po limicie UPO per-country
-    dividends_tax_to_pay_pln: Decimal = Decimal("0")  # poz. 47 — do dopłaty
+    dividends_tax_due_pln: Decimal = Decimal("0")
+    dividends_tax_to_deduct_pln: Decimal = Decimal("0")  # po limicie UPO per-country
+    dividends_tax_to_pay_pln: Decimal = Decimal("0")
     dividend_events: list[DividendEvent] = field(default_factory=list)
     dividends_by_country: dict[str, CountryDividend] = field(default_factory=dict)

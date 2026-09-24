@@ -1,4 +1,3 @@
-"""Parse Exante transactions JSON into Transaction objects."""
 
 from __future__ import annotations
 
@@ -10,7 +9,7 @@ from pathlib import Path
 from .models import BARE_CURRENCIES, Transaction
 
 # Last-resort suffix fallback for symbol-leg rows that have no TRADE cash leg
-# in the dataset (none in current data). Only trust mono-currency exchanges.
+# in the dataset. Only trust mono-currency exchanges.
 # .TMX intentionally excluded — Toronto lists both CAD-class (GACRUX, TRUST.UN) and
 # USD-class (ALNAIR/U, FUND.U) instruments; the cash-leg map is authoritative.
 _EXCHANGE_CURRENCY: dict[str, str] = {
@@ -23,7 +22,7 @@ _EXCHANGE_CURRENCY: dict[str, str] = {
 
 
 def _build_orderid_currency_map(raw: list[dict]) -> dict[str, str]:
-    """Map orderId → settlement currency, derived from TRADE cash legs.
+    """
 
     Each TRADE order in Exante has paired rows with the same orderId: the
     instrument leg (asset = symbolId) and the cash leg (asset is a bare
@@ -50,28 +49,17 @@ def _derive_currency(
     orderid_currency_map: dict[str, str] | None = None,
     order_id: str | None = None,
 ) -> str:
-    """Derive settlement currency.
 
-    Hierarchy:
-    1. asset is itself a bare currency → asset (e.g. DIVIDEND in USD)
-    2. asset is forex pair (.FX) → quote currency
-    3. order_id is in cash-leg map → that currency (primary truth)
-    4. asset's exchange suffix → suffix table fallback
-    5. symbol_id's exchange suffix → suffix table fallback
-    6. default "USD"
-    """
     if asset in BARE_CURRENCIES:
         return asset
 
     # Forex: EUR/USD.E.FX → settlement in USD
     if asset.endswith(".FX"):
-        # Extract quote currency: EUR/USD.E.FX → USD
         parts = asset.split("/")
         if len(parts) == 2:
             return parts[1].split(".")[0]
         return "USD"
 
-    # Primary: cash leg of the same TRADE order
     if orderid_currency_map and order_id and order_id in orderid_currency_map:
         return orderid_currency_map[order_id]
 
@@ -79,13 +67,12 @@ def _derive_currency(
         if asset.endswith(suffix):
             return currency
 
-    # Fallback: try symbolId
     if symbol_id:
         for suffix, currency in _EXCHANGE_CURRENCY.items():
             if symbol_id.endswith(suffix):
                 return currency
 
-    return "USD"  # default
+    return "USD"
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -95,10 +82,7 @@ def _parse_date(value: str | None) -> date | None:
 
 
 def parse_transactions(path: str | Path) -> list[Transaction]:
-    """Load and parse transactions from JSON file.
 
-    Returns all transactions sorted chronologically.
-    """
     with open(path) as f:
         raw = json.load(f)
 
@@ -136,11 +120,7 @@ def parse_transactions(path: str | Path) -> list[Transaction]:
 
 
 def is_instrument_trade(t: Transaction) -> bool:
-    """Check if a TRADE transaction is the instrument leg (not the cash leg).
 
-    Instrument legs have: transactionPrice set AND asset matches symbolId.
-    Cash legs have: asset is a bare currency (USD, EUR, etc.) and no transactionPrice.
-    """
     if t.operation_type != "TRADE":
         return False
     return t.transaction_price is not None and t.asset not in BARE_CURRENCIES

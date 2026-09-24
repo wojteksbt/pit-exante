@@ -1,4 +1,3 @@
-"""Orchestrator: parse → classify → fifo → aggregate."""
 
 from __future__ import annotations
 
@@ -43,10 +42,8 @@ def _load_kind_lookup(
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
 ) -> tuple[dict, dict]:
-    """Load symbols.json + symbol_overrides.json.
+    """
 
-    Defaults resolve relative to the project root implied by transactions_path
-    (data/transactions.json → data/symbols.json, config/symbol_overrides.json).
     Falls back to empty dicts if files don't exist (test fixtures or stale data) —
     classify_event_kind handles missing entries by raising UnknownInstrumentError
     only for symbols that actually need classification.
@@ -76,11 +73,8 @@ def _classify_event_kind(
 ) -> InstrumentKind:
     """Determine InstrumentKind for a TaxEvent.
 
-    Rules (in order):
-    - rollover_cost / rollover_income → DERIVATIVE (CFD overnight swap)
     - event_type == "fee" → SECURITY (broker commission, includes .FX fees
       and generic FEE entries — all reduce papiery wartościowe income)
-    - otherwise (sell, fractional_cash, dividend) → classify by symbolType
     """
     if event.event_type in ("rollover_cost", "rollover_income"):
         return InstrumentKind.DERIVATIVE
@@ -92,12 +86,7 @@ def _classify_event_kind(
 
 
 def _normalize_account(account_id: str) -> str:
-    """Normalize subaccount to main account for FIFO purposes.
 
-    Exante subaccounts (e.g., XXX0000.001, XXX0000.002) share a single FIFO pool.
-    The Exante statement confirms combined FIFO across subaccounts.
-    """
-    # Strip subaccount suffix: XXX0000.001 → XXX0000
     parts = account_id.rsplit(".", 1)
     if len(parts) == 2 and parts[1].isdigit():
         return parts[0]
@@ -105,7 +94,6 @@ def _normalize_account(account_id: str) -> str:
 
 
 def _effective_date(t: Transaction) -> date:
-    """Get effective date for a transaction, falling back to timestamp if valueDate is None."""
     if t.value_date is not None:
         return t.value_date
     return _timestamp_date(t)
@@ -118,21 +106,16 @@ _TZ_POLAND = timezone(timedelta(hours=1))
 
 
 def _timestamp_date(t: Transaction) -> date:
-    """Get date from timestamp (execution/recording date) in Polish time.
+    """
 
     Exante rozliczenia use timestamp date for dividends and tax events,
     not the valueDate (payment date). This affects year assignment and NBP rates.
-    Uses Polish timezone (CET) — PIT is filed with Polish tax authority.
 
-    Convention verified against PitFx (firma rozliczająca Exante): a
-    dividend booked at the end of December and paid in January is reported
-    for the year of its timestamp, matching this implementation.
     """
     return datetime.fromtimestamp(t.timestamp / 1000, tz=_TZ_POLAND).date()
 
 
 def _build_commission_map(transactions: list[Transaction]) -> dict[str, Decimal]:
-    """Map orderId → total commission amount (absolute value)."""
     commissions: dict[str, Decimal] = defaultdict(Decimal)
     for t in transactions:
         if t.operation_type == "COMMISSION" and t.order_id:
@@ -141,7 +124,7 @@ def _build_commission_map(transactions: list[Transaction]) -> dict[str, Decimal]
 
 
 def _build_settlement_value_map(transactions: list[Transaction]) -> dict[str, Decimal]:
-    """Map orderId → actual settlement value from cash leg.
+    """
 
     Exante cash legs contain the actual settlement amount which may differ
     slightly from qty × transactionPrice due to execution price precision.
@@ -172,12 +155,10 @@ def _build_settlement_value_map(transactions: list[Transaction]) -> dict[str, De
 
 
 def _build_execution_date_map(transactions: list[Transaction]) -> dict[str, date]:
-    """Map orderId → execution date (from COMMISSION valueDate).
+    """
 
     Exante COMMISSION valueDate is the trade execution date (T+0),
     while TRADE valueDate is the settlement date (T+2 for US stocks).
-    Polish tax law requires NBP rate from the day preceding the transaction,
-    and Exante rozliczenia use the execution date for this purpose.
     """
     exec_dates: dict[str, date] = {}
     for t in transactions:
@@ -191,13 +172,7 @@ def _fx_commission_event(
     execution_date_map: dict[str, date],
     commission_map: dict[str, Decimal],
 ) -> TaxEvent | None:
-    """Build TaxEvent for EUR/USD.E.FX manual currency exchange commission.
 
-    EUR/USD.E.FX is broker-side currency exchange (not forex trading) —
-    economically identical to AUTOCONVERSION (SKIP per art. 24c). P&L is
-    zero (spread only); only the commission (~0.01 USD/trade) is booked
-    as cost. Returns None if no commission was recorded.
-    """
     exec_date = execution_date_map.get(t.order_id) if t.order_id else None
     tx_date = exec_date or _effective_date(t)
     commission = commission_map.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
@@ -227,15 +202,13 @@ def _handle_corporate_action(
     tax_events: list[TaxEvent],
     processed_uuids: set[str],
 ) -> None:
-    """Process a CORPORATE ACTION group (removal + addition + optional cash).
+    """
 
     Reverse split / merger pattern: original shares removed, new shares
     added at a different ratio, with fractional residual paid in cash.
-    Cost basis from removed lots transfers to added lots; fractional cash
-    is treated as a partial sell with proportional cost. NBP rate from
+    NBP rate from
     fractional payout date (PitFx convention for cash leg).
 
-    Mutates: tax_events (append), processed_uuids (add).
     """
     assert t.symbol_id is not None
 
@@ -293,28 +266,15 @@ def _handle_tax_withheld(
     tax_to_dividend_map: dict[str, DividendEvent],
     unlinked_tax_entries: list[Transaction],
 ) -> None:
-    """Process a TAX_WITHHELD transaction by linking it to its dividend.
 
-    Linkage strategies, in priority order:
-      1. parent_uuid → DIVIDEND (direct broker-side link)
-      2. parent_uuid → TAX → DIVIDEND (rollback chain following)
-      3. operationType=TAX without parent_uuid → match by timestamp + symbol
-      4. US TAX with comment → parse symbol, match by timestamp/date, or
-         attach to nearest preceding parent dividend (cross-date refund),
-         or create a standalone refund/recalculation event.
 
-    Mutates: dividend_events, tax_to_dividend_map, unlinked_tax_entries,
-    and the matched DividendEvent.tax_withheld[_pln] fields.
 
-    Raises ValueError on cross-year refund or over-refund anomalies.
-    """
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
     nbp_rate = get_rate(t.currency, tx_date)
     tax_pln = to_pln(tax_amount, nbp_rate)
 
     if t.parent_uuid and t.parent_uuid in dividend_by_uuid:
-        # TAX linked by parentUuid → DIVIDEND
         div = dividend_by_uuid[t.parent_uuid]
         if t.sum > 0:
             div.tax_withheld -= tax_amount
@@ -326,7 +286,6 @@ def _handle_tax_withheld(
         return
 
     if t.parent_uuid and t.parent_uuid in tax_to_dividend_map:
-        # Rollback: parentUuid → TAX → DIVIDEND (chain following).
         # Mirror direct-link sign handling: positive sum = refund,
         # negative sum = additional WHT.
         div = tax_to_dividend_map[t.parent_uuid]
@@ -339,7 +298,6 @@ def _handle_tax_withheld(
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
-        # TAX without parentUuid — match by timestamp proximity + symbol
         matched = _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol)
         if not matched:
             unlinked_tax_entries.append(t)
@@ -348,10 +306,8 @@ def _handle_tax_withheld(
     if not t.comment:
         return
 
-    # US TAX: parse comment for symbol, match by timestamp proximity
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
-        # Recalculation without symbol — US TAX by operation type
         div_event = DividendEvent(
             date=tx_date,
             symbol="US_TAX_RECALC",
@@ -369,7 +325,6 @@ def _handle_tax_withheld(
         return
 
     if symbol not in dividend_txns_by_symbol:
-        # Recalculation without symbol — US TAX by operation type
         div_event = DividendEvent(
             date=tx_date,
             symbol="US_TAX_RECALC",
@@ -408,10 +363,9 @@ def _handle_tax_withheld(
             div.tax_withheld_pln += tax_pln
         return
 
-    # Standalone US TAX (recalculation or no matching dividend).
     # Try first to link cross-date refund to nearest preceding parent
     # dividend (same symbol+account) — per art. 11a ust. 2 WHT i jego
-    # korekta używają kursu NBP z dnia oryginalnej dywidendy (PitFx).
+    # korekta używają kursu NBP z dnia oryginalnej dywidendy.
     parent_div = None
     for ts, ev in sorted(
         dividend_txns_by_symbol.get(symbol, []),
@@ -444,7 +398,6 @@ def _handle_tax_withheld(
                 f"zmodyfikuj data/transactions.json lub dodaj "
                 f"override do code path."
             )
-        # Merge — recompute tax_withheld_pln using parent's kurs
         if t.sum > 0:
             parent_div.tax_withheld -= t.sum
         else:
@@ -463,9 +416,7 @@ def _handle_tax_withheld(
         tax_to_dividend_map[t.uuid] = parent_div
         return
 
-    # No parent — create standalone refund/recalc event
     if t.sum > 0:
-        # Positive = refund → negative tax withheld
         div_event = DividendEvent(
             date=tx_date,
             symbol=symbol,
@@ -497,19 +448,17 @@ def _handle_tax_withheld(
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
-    """Extract symbol from US TAX comment.
+    """
 
     Examples:
       '40 shares ExD 2024-03-04 PD 2024-03-15 dividend ACME.NYSE 10.00 USD ...'
       'TY2024 US TAX recalculation income Code: 06'
       'TY2025 H1 US TAX recalculation for GLOBEX.NASDAQ Income code:06'
     """
-    # Pattern for regular US TAX: ... dividend SYMBOL amount ...
     m = re.search(r"dividend\s+(\S+)\s+\d", comment)
     if m:
         return m.group(1)
 
-    # Pattern for recalculation: ... recalculation for SYMBOL ...
     m = re.search(r"recalculation\s+for\s+(\S+)", comment)
     if m:
         return m.group(1)
@@ -525,10 +474,10 @@ def _match_tax_by_timestamp(
     max_delta_ms: int = 60_000,
     symbol_override: str | None = None,
 ) -> bool:
-    """Match a TAX entry to a dividend by timestamp proximity + symbol.
+    """
 
     Exante emits TAX and DIVIDEND with nearly identical timestamps (within ms)
-    but different valueDates. Returns True if matched.
+    but different valueDates.
     tax_amount/tax_pln can be negative for refunds.
     """
     symbol = symbol_override or tax_txn.symbol_id
@@ -556,11 +505,10 @@ def calculate(
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
 ) -> tuple[list[YearReport], dict]:
-    """Process all transactions and generate yearly tax reports.
+    """
 
     Returns (reports, open_positions) where open_positions is the FIFO state
-    at the end of processing. symbols_path / overrides_path override the
-    project-root-relative defaults (see _load_kind_lookup).
+    at the end of processing.
     """
     transactions = parse_transactions(transactions_path)
     commission_map = _build_commission_map(transactions)
@@ -571,23 +519,15 @@ def calculate(
     tax_events: list[TaxEvent] = []
     dividend_events: list[DividendEvent] = []
 
-    # Index dividends by uuid for TAX linkage
     dividend_by_uuid: dict[str, DividendEvent] = {}
-    # Index dividends by (symbol, date) for US TAX linkage
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]] = defaultdict(list)
-    # Index dividend transactions by timestamp for deferred TAX matching
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]] = defaultdict(list)
-    # Collect unlinked TAX entries for deferred matching
     unlinked_tax_entries: list[Transaction] = []
-    # Map TAX uuid → DividendEvent for rollback chain following
     tax_to_dividend_map: dict[str, DividendEvent] = {}
 
-    # Group CORPORATE ACTION transactions by (symbol, date) for batch processing
     corporate_actions: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
-    # Group STOCK SPLIT transactions by (symbol, date)
     stock_splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
 
-    # First pass: group special transactions
     for t in transactions:
         if t.operation_type == "CORPORATE ACTION" and t.symbol_id:
             key = (t.symbol_id, t.value_date.isoformat() if t.value_date else "")
@@ -597,16 +537,13 @@ def calculate(
             stock_splits[key].append(t)
 
     # Index CA groups by symbol — used to gather cross-date fractional-cash
-    # entries (removal on D, fractional payout on D+1). Avoids O(N) dict scan
-    # per CORPORATE_ACTION transaction in the main loop.
+    # entries (removal on D, fractional payout on D+1).
     ca_txns_by_symbol: dict[str, list[Transaction]] = defaultdict(list)
     for (sym, _date_str), txns in corporate_actions.items():
         ca_txns_by_symbol[sym].extend(txns)
 
-    # Track which corporate actions / splits have been processed
     processed_uuids: set[str] = set()
 
-    # Main processing loop — chronological
     for t in transactions:
         if t.uuid in processed_uuids:
             continue
@@ -616,7 +553,7 @@ def calculate(
         match category:
             case TaxCategory.BUY:
                 if not is_instrument_trade(t):
-                    continue  # Skip cash legs
+                    continue
 
                 assert t.symbol_id is not None
                 assert t.transaction_price is not None
@@ -628,7 +565,6 @@ def calculate(
                     continue
 
                 fifo_acct = _normalize_account(t.account_id)
-                # Use execution date (from COMMISSION) for NBP rate, not settlement date
                 exec_date = execution_date_map.get(t.order_id) if t.order_id else None
                 tx_date = exec_date or _effective_date(t)
 
@@ -670,7 +606,7 @@ def calculate(
 
             case TaxCategory.SELL:
                 if not is_instrument_trade(t):
-                    continue  # Skip cash legs
+                    continue
 
                 assert t.symbol_id is not None
                 assert t.transaction_price is not None
@@ -682,7 +618,6 @@ def calculate(
                     continue
 
                 fifo_acct = _normalize_account(t.account_id)
-                # Use execution date (from COMMISSION) for NBP rate, not settlement date
                 exec_date = execution_date_map.get(t.order_id) if t.order_id else None
                 tx_date = exec_date or _effective_date(t)
 
@@ -772,7 +707,6 @@ def calculate(
                 tx_date = _effective_date(t)
                 fifo_acct = _normalize_account(t.account_id)
 
-                # Process both split transactions together
                 key = (t.symbol_id, tx_date.isoformat())
                 split_txns = stock_splits.get(key, [t])
                 for st in split_txns:
@@ -844,9 +778,6 @@ def calculate(
                 tax_events.append(event)
 
             case TaxCategory.REIMBURSEMENT:
-                # ADR-0009: zwrot broker (np. Exante REIMBURSEMENT za błędne wykonanie zlecenia)
-                # → PIT-36 inne źródła art. 20 ust. 1, cash-basis (dzień otrzymania).
-                # Konsystentna reguła niezależna od kwoty.
                 tx_date = _effective_date(t)
                 if t.currency not in BARE_CURRENCIES:
                     raise ValueError(
@@ -883,7 +814,6 @@ def calculate(
         nbp_rate = get_rate(t.currency, tx_date)
         tax_pln = to_pln(tax_amount, nbp_rate)
         if not _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol):
-            # Still unlinked — create standalone entry
             symbol = t.symbol_id or "TAX_UNLINKED"
             div_event = DividendEvent(
                 date=tx_date,
@@ -900,20 +830,15 @@ def calculate(
             )
             dividend_events.append(div_event)
 
-    # Persist NBP cache after all rate lookups
     save_cache_if_dirty()
 
-    # classify each tax event by InstrumentKind (SECURITY / DERIVATIVE)
     symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
     for event in tax_events:
         event.kind = _classify_event_kind(event, symbols, overrides)
 
-    # fail-fast if a CFD pays dividend or symbol is
+    # Fail-fast if a CFD pays dividend or symbol is
     # unknown — book-keeping for either case requires manual decision and
     # silent skip would produce a silently-wrong PIT.
-    # Synthetic placeholder symbols (created above for US tax-recalculation
-    # events with no matching instrument) are exempt — they represent
-    # tax-only adjustments rather than instrument cashflows.
     for div in dividend_events:
         if div.symbol in _SYNTHETIC_DIVIDEND_SYMBOLS:
             continue
@@ -961,7 +886,6 @@ def _aggregate_by_year(
     tax_events: list[TaxEvent],
     dividend_events: list[DividendEvent],
 ) -> list[YearReport]:
-    """Group events by tax year and compute totals."""
     tax_by_year: dict[int, list[TaxEvent]] = defaultdict(list)
     div_by_year: dict[int, list[DividendEvent]] = defaultdict(list)
     for e in tax_events:
@@ -974,12 +898,8 @@ def _aggregate_by_year(
     for year in all_years:
         report = YearReport(year=year)
 
-        # Tax events for the year — sorted chronologically (deterministic order)
         year_tax_events = sorted(tax_by_year.get(year, []), key=lambda e: e.date)
 
-        # Split events by InstrumentKind:
-        # - SECURITY/DERIVATIVE → PIT-38 (art. 30b ust. 1)
-        # - OTHER_SOURCES → PIT-36 inne źródła (art. 20 ust. 1), ADR-0009
         report.papiery_wart_events = [e for e in year_tax_events if e.kind == InstrumentKind.SECURITY]
         report.pochodne_events = [e for e in year_tax_events if e.kind == InstrumentKind.DERIVATIVE]
         report.pit36_inne_zrodla_events = [
@@ -988,8 +908,6 @@ def _aggregate_by_year(
         report.pit36_inne_zrodla_income_pln = sum(
             (e.income_pln for e in report.pit36_inne_zrodla_events), Decimal("0")
         )
-        # pit38_events: only events routed to PIT-38 (exclude OTHER_SOURCES).
-        # Used by report.py + CSV — keep semantically clean.
         report.pit38_events = report.papiery_wart_events + report.pochodne_events
 
         report.papiery_wart_income = sum((e.income_pln for e in report.papiery_wart_events), Decimal("0"))
@@ -1005,8 +923,6 @@ def _aggregate_by_year(
             (report.pit38_profit_loss * TAX_RATE).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
         )
 
-        # Dividend events — group by country, apply per-country UPO cap
-        # (art. 30a ust. 9 ustawy o PIT). Per-record quantize for grosze precision.
         year_div_events = div_by_year.get(year, [])
         report.dividend_events = year_div_events
 
@@ -1022,7 +938,6 @@ def _aggregate_by_year(
             country_upo = upo_rate(country)
             sorted_events = sorted(events, key=lambda x: x.date)
 
-            # Single pass: aggregate + per-event cap_i for downstream allocation.
             c_income = Decimal("0")
             c_paid = Decimal("0")
             c_due = Decimal("0")
@@ -1040,15 +955,12 @@ def _aggregate_by_year(
             if below_upo:
                 # WHT pobrany ≤ stawka UPO → cały paid podlega odliczeniu
                 # (nie cap-ujemy artefaktów zaokrągleń w PLN)
-                c_to_deduct = min(c_paid, c_due)  # nadal max 19% PL
+                c_to_deduct = min(c_paid, c_due)
             else:
-                # WHT > UPO (np. CA 25% > 15%) → cap do UPO w PLN
                 c_to_deduct = min(c_paid, c_cap)
 
             # Allocate country-level deduction to events for display.
-            # No-cap branch: each row gets its full WHT (Σ = c_paid = c_to_deduct).
-            # Capped branch: each row shows min(WHT, cap_i) — natural per-row
-            # interpretation, sums to c_cap when all rows exceed cap. If the
+            # If the
             # base sum < c_to_deduct (mixed-rate edge case), distribute residual
             # chronologically to rows with WHT > base. Invariant by construction:
             # Σ deduct_pln == c_to_deduct.

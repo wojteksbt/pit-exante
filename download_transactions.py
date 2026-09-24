@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Download all transactions and symbol metadata from Exante API."""
 
 import json
 import os
@@ -42,7 +41,7 @@ def fetch_transactions(account_id: str, offset: int = 0, limit: int = 1000) -> l
 
 
 def fetch_symbol_metadata(symbol_id: str) -> dict | None:
-    """Fetch symbol metadata from Exante /symbols/{id}. Returns None on 404 (delisted)."""
+    """Returns None on 404 (delisted)."""
     url = f"{BASE_URL}/symbols/{symbol_id}"
     req = Request(url, headers=HEADERS)
     try:
@@ -55,7 +54,6 @@ def fetch_symbol_metadata(symbol_id: str) -> dict | None:
 
 
 def download_all_symbol_metadata(symbol_ids: list[str]) -> tuple[dict, list[str]]:
-    """Fetch metadata for all symbols. Returns (found_metadata, missing_404_ids)."""
     found: dict = {}
     missing: list[str] = []
     for sid in symbol_ids:
@@ -82,14 +80,11 @@ def download_all(account_id: str) -> list:
         if len(batch) < limit:
             break
         offset += limit
-        time.sleep(2)  # respect rate limits
+        time.sleep(2)
     return all_txns
 
 
 def main():
-    # Subaccounts from EXANTE_SUBACCOUNTS env var, comma-separated.
-    # Example: EXANTE_SUBACCOUNTS="ABC1234.001,ABC1234.002"
-    # Fallback: single account from EXANTE_ACCOUNT (no .NNN suffix).
     raw = os.environ.get("EXANTE_SUBACCOUNTS", "").strip()
     if raw:
         subaccounts = [s.strip() for s in raw.split(",") if s.strip()]
@@ -122,7 +117,6 @@ def main():
         last = datetime.fromtimestamp(all_txns[-1]["timestamp"] / 1000)
         print(f"\nDate range: {first.date()} to {last.date()}")
 
-    # Symbol metadata — needed for InstrumentKind classification (CFD vs STOCK)
     unique_symbols = sorted({t["symbolId"] for t in all_txns if t.get("symbolId")})
     print(f"\nFetching metadata for {len(unique_symbols)} unique symbols...")
     found, missing = download_all_symbol_metadata(unique_symbols)

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""CLI entry point for PIT Exante calculator."""
 
 from __future__ import annotations
 

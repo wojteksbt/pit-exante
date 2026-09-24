@@ -1,4 +1,3 @@
-"""FIFO engine for tax lot tracking."""
 
 from __future__ import annotations
 
@@ -14,9 +13,9 @@ _pln = to_pln
 
 
 class FifoEngine:
-    """Stateful FIFO engine tracking lots per (account_id, symbol).
+    """
 
-    Supports both long and short positions. Short positions are used for
+    Short positions are used for
     forex/derivative instruments where you can sell before buying.
     """
 
@@ -46,7 +45,6 @@ class FifoEngine:
         commission: Decimal,
         nbp_rate: Decimal,
     ) -> None:
-        """Add a new lot to the FIFO queue."""
         commission_per_unit = commission / quantity if quantity else Decimal("0")
         lot = FifoLot(
             date=buy_date,
@@ -69,10 +67,7 @@ class FifoEngine:
         sell_commission: Decimal,
         nbp_rate_sell: Decimal,
     ) -> TaxEvent:
-        """Remove lots from FIFO queue and calculate capital gain/loss.
 
-        Returns a TaxEvent with income and cost in both original currency and PLN.
-        """
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
@@ -135,7 +130,6 @@ class FifoEngine:
         commission: Decimal,
         nbp_rate: Decimal,
     ) -> None:
-        """Open a short position (sell without owning — for forex/derivatives)."""
         commission_per_unit = commission / quantity if quantity else Decimal("0")
         lot = FifoLot(
             date=sell_date,
@@ -158,11 +152,7 @@ class FifoEngine:
         commission: Decimal,
         nbp_rate_buy: Decimal,
     ) -> TaxEvent:
-        """Close a short position by buying back (FIFO on short lots).
 
-        For short positions: income = sell price × qty (when short was opened),
-        cost = buy price × qty (when closing).
-        """
         key = self._key(account_id, symbol)
         queue = self._short_queues[key]
 
@@ -215,10 +205,7 @@ class FifoEngine:
         new_for_old: int,
         old_shares: int,
     ) -> None:
-        """Apply a stock split (e.g., 2-for-1).
 
-        Adjusts quantity and price per unit so total cost stays constant.
-        """
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
@@ -239,11 +226,7 @@ class FifoEngine:
         currency: str,
         nbp_rate: Decimal,
     ) -> list[TaxEvent]:
-        """Apply a reverse split (e.g., 1-for-3).
 
-        Removes old lots, creates new lot with adjusted cost basis.
-        If there's fractional cash payment, creates a TaxEvent for it.
-        """
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
@@ -263,7 +246,6 @@ class FifoEngine:
 
         events: list[TaxEvent] = []
 
-        # Average NBP rate from old lots
         if old_lots:
             weighted_rate = sum(lot.quantity * lot.nbp_rate for lot in old_lots) / sum(
                 lot.quantity for lot in old_lots
@@ -284,10 +266,6 @@ class FifoEngine:
         )
         queue.append(new_lot)
 
-        # Fractional cash payment = taxable event with cost=0. This matches
-        # PitFx convention verified against rozliczenie PitFx (reverse
-        # split case) — the cash leg is booked as 100% income with no cost
-        # basis allocated from the consumed lots.
         if fractional_cash and fractional_cash > 0:
             fractional_income_pln = to_pln(fractional_cash, nbp_rate)
 
@@ -310,7 +288,6 @@ class FifoEngine:
         return events
 
     def get_positions(self) -> dict[tuple[str, str], list[FifoLot]]:
-        """Return current positions (for open position reporting)."""
         return {k: list(v) for k, v in self._queues.items() if v}
 
     @staticmethod

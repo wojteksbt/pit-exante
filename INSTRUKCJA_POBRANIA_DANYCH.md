@@ -10,15 +10,11 @@
 
 ### Financial Transactions (WYMAGANE)
 
-Zawiera: dywidendy, odsetki, opłaty, wpłaty/wypłaty, prowizje.
-
 - **Od:** data otwarcia konta (najwcześniejsza możliwa)
 - **Do:** dzisiaj
 - Kliknij **+ Add**
 
 ### Trades (WYMAGANE)
-
-Zawiera: wszystkie transakcje kupna i sprzedaży instrumentów.
 
 - **Od:** data otwarcia konta (najwcześniejsza możliwa)
 - **Do:** dzisiaj
@@ -32,16 +28,6 @@ Account Summary, Performance Report, Costs and Charges, Commissions, Overnights,
 ### Zapisz
 
 Kliknij **Save and Request** (prawy górny róg).
-
-## Co rozliczamy
-
-| Element | Źródło | Formularz PIT |
-|---------|--------|---------------|
-| Zyski/straty ze sprzedaży | Trades | PIT-38 (FIFO) |
-| Prowizje transakcyjne | Trades / Financial Transactions | PIT-38 (koszty) |
-| Dywidendy zagraniczne | Financial Transactions | PIT-36 + PIT/ZG |
-| Odsetki | Financial Transactions | PIT-36 |
-| Opłaty brokera | Financial Transactions | PIT-38 (koszty) |
 
 ## Po pobraniu
 

@@ -1,4 +1,3 @@
-"""Report generation for PIT tax forms."""
 
 from __future__ import annotations
 
@@ -9,13 +8,12 @@ from pathlib import Path
 
 from .models import TAX_RATE, FifoLot, TaxEvent, YearReport
 
-_PIT38_W18_FIRST_YEAR = 2025  # MF revised PIT-38 layout (wariant 18) for tax year 2025
+_PIT38_W18_FIRST_YEAR = 2025
 
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
-    """Format decimal as PLN amount with 2 decimal places (Polish locale).
+    """
 
-    Separator dziesiętny: przecinek; separator tysięcy: NBSP ( ).
     NBSP a nie zwykła spacja — utrzymuje wyrównanie kolumn i nie myli
     parserów CSV / split() (które tnęły po zwykłej spacji).
     """
@@ -29,7 +27,6 @@ def _fmt_orig(amount: Decimal, currency: str, width: int = 12) -> str:
 
 
 def _render_event_table(events: list[TaxEvent]) -> list[str]:
-    """Render a chronological transaction table for a section."""
     lines: list[str] = []
     lines.append("─" * 100)
     lines.append(
@@ -49,7 +46,6 @@ def _render_event_table(events: list[TaxEvent]) -> list[str]:
 def _pit38_dividend_positions(year: int) -> tuple[int, int, int]:
     """PIT-38 sekcja G — numeracja pól (due, do_odliczenia, do_zapłaty).
 
-    Numery pozycji zostały przesunięte o 2 w formularzu za 2025 r.
     """
     if year >= _PIT38_W18_FIRST_YEAR:
         return 47, 48, 49
@@ -59,9 +55,6 @@ def _pit38_dividend_positions(year: int) -> tuple[int, int, int]:
 def _pit38_total_to_pay_position(year: int) -> int:
     """PIT-38 'PODATEK DO ZAPŁATY' (suma sekcji G) — pozycja w formularzu.
 
-    2020-2024 (wariant 17): poz. 49
-    2025+ (wariant 18+): poz. 51 — przesunięcie +2 spójne z sekcją G dyw.
-    Zweryfikowane na PIT-38(17) z 2024 i PIT-38(18) z 2025.
     """
     if year >= _PIT38_W18_FIRST_YEAR:
         return 51
@@ -71,10 +64,6 @@ def _pit38_total_to_pay_position(year: int) -> int:
 def _pit38_section_c_positions(year: int) -> dict[str, int]:
     """PIT-38 sekcja C — numeracja pól wg wariantu formularza.
 
-    | Wariant | wiersz_1 (PIT-8C, pre-fill) | wiersz_2 (Inne) | wiersz_3 (Zwolnione) | razem |
-    |---------|-----------------------------|-----------------|----------------------|-------|
-    | 17 (≤2024) | n/a                      | 22, 23          | n/a                  | 24-27 |
-    | 18 (≥2025) | 20, 21                   | 22, 23          | 24, 25               | 26-29 |
 
     Wariant 18 wiersz 1 (poz. 20-21) jest auto-pre-fillowany przez US z PIT-8C
     cz. D wystawionego przez brokera; tool nie wpisuje tam wartości — tylko
@@ -106,8 +95,6 @@ def _pit38_section_c_positions(year: int) -> dict[str, int]:
 def _pit38_section_d_positions(year: int) -> dict[str, int]:
     """PIT-38 sekcja D (Obliczenie zobowiązania, art. 30b ust. 1) — numeracja.
 
-    Wariant 17 (≤2024): poz. 28-33
-    Wariant 18 (≥2025): poz. 30-35 (shift +2)
 
     Zaokrąglenia (te same w obu wariantach):
     - 'podstawa': pełne zł (po zaokrągleniu)
@@ -130,8 +117,6 @@ def _pit38_section_d_positions(year: int) -> dict[str, int]:
 def _pit38_pitzg_count_position(year: int) -> int:
     """PIT-38 sekcja L 'Informacje o załącznikach' — liczba PIT/ZG.
 
-    2020-2024 (wariant 17): poz. 69
-    2025+ (wariant 18+): poz. 72 (shift +3 — w18 dodał sekcje E i F + nadpłatę poz. 52)
     """
     if year >= _PIT38_W18_FIRST_YEAR:
         return 72
@@ -146,27 +131,19 @@ _COUNTRY_FULL_NAME = {
 
 
 def _country_full_name(code: str) -> str:
-    """Pełna nazwa kraju do PIT/ZG poz. 6 (fallback to ISO code)."""
+    """Pełna nazwa kraju do PIT/ZG poz. 6."""
     return _COUNTRY_FULL_NAME.get(code, code)
 
 
 def _papiery_header_destination(year: int) -> str:
-    """Year-aware podtytuł sekcji 'Papiery wartościowe'.
 
-    Wariant 17 (≤2024): brak PIT-8C → user wpisuje ręcznie do wiersza 2.
-    Wariant 18 (≥2025): broker wystawia PIT-8C, KAS wstępnie wypełnia
-    poz. 20-21 (sekcja C wiersz 1).
-    """
     if year >= _PIT38_W18_FIRST_YEAR:
         return " → PIT-8C poz. 35/36 → PIT-38 sekcja C wiersz 1 (poz. 20-21, wstępnie wypełnione)"
     return " → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23)"
 
 
 def _pochodne_header_destination(year: int) -> str:
-    """Year-aware podtytuł sekcji 'Instrumenty pochodne' (CFD).
 
-    Wariant 18: broker łączy CFD i akcje w PIT-8C poz. 35/36 (jeden tor pre-fill).
-    """
     if year >= _PIT38_W18_FIRST_YEAR:
         return " → ujęte w PIT-8C poz. 35/36 razem z papierami (broker łączy CFD i akcje)"
     return " → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23, sumują z papierami)"
@@ -175,13 +152,12 @@ def _pochodne_header_destination(year: int) -> str:
 def _papiery_country_breakdown(
     report: YearReport,
 ) -> dict[str, tuple[Decimal, Decimal]]:
-    """Per-kraj agregacja przychód/koszty z papierów wartościowych.
+    """
 
-    Tylko zdarzenia z income_pln > 0 (faktyczne sprzedaże). Opłaty (event_type=fee)
+    Opłaty (event_type=fee)
     nie mają country attribution w tym modelu — sumują się tylko w łącznych
     papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
 
-    Country wyprowadzane z giełdy w symbolu (WEZEN.ARCA → US, GACRUX.TMX → CA).
     """
     from .country import derive_country
 
@@ -236,7 +212,7 @@ def _render_section_c_w17(
 ) -> tuple[list[str], Decimal]:
     """Sekcja C wariant 17 (rok ≤ 2024): wszystkie zagraniczne dochody w wierszu 2.
 
-    Razem na poz. 24-27. Pochodne sumują się z papierami w jednej linii (PIT-8C
+    Pochodne sumują się z papierami w jednej linii (PIT-8C
     od zagranicznego brokera nie istnieje, więc nie ma wiersza 1).
     """
     inne_inc = report.papiery_wart_income + report.pochodne_income
@@ -267,9 +243,6 @@ def _render_section_c_w18_compare(
 ) -> tuple[list[str], Decimal]:
     """Sekcja C wariant 18 (rok ≥ 2025) — compare-with-prefill.
 
-    KAS wstępnie wypełnia poz. 20-21 z PIT-8C brokera (Razem 35/36 obejmuje
-    akcje + CFD net). Kalkulator drukuje swoje wyliczenia jako referencję;
-    razem_pl informacyjny dla SEKCJI D.
     """
     papiery_inc = report.papiery_wart_income
     papiery_cost = report.papiery_wart_cost
@@ -341,14 +314,7 @@ def _render_loss_carryforward_note(
 ) -> list[str]:
     """Nuta informacyjna o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
 
-    Branch A (razem_pl < 0): bieżąca strata zwiększa pulę na lata Y+1..Y+5.
-    Branch B (razem_pl > 0): listujemy straty widoczne w oknie Y-5..Y-1 z
-    propozycją 50% × strata/rok i hedgem o tym czego kalkulator nie wie.
-    Bilans zerowy (razem_pl == 0): pomijamy.
 
-    Kalkulator nie liczy automatycznie poz. 28/30 — kwota do wpisania
-    zostaje decyzją podatnika (pula może obejmować straty spoza Exante:
-    krypto, inny broker, papiery PL).
     """
     if razem_pl == 0:
         return []
@@ -375,7 +341,6 @@ def _render_loss_carryforward_note(
         lines.append("")
         return lines
 
-    # razem_pl > 0
     income = razem_pl
     pos_strat = pos_d["straty_lat"]
     by_year = {r.year: r for r in all_reports}
@@ -435,15 +400,7 @@ def _render_pit38_filling_instructions(
 ) -> list[str]:
     """Konkretne instrukcje wypełnienia PIT-38, year-aware.
 
-    Wariant 17 (rok ≤ 2024): sekcja C wiersz 2 (poz. 22-23) + razem 24-27,
-    sekcja D 29-33, sekcja L poz. 69.
-    Wariant 18 (rok ≥ 2025): compare-with-prefill — kalkulator drukuje
-    wartości referencyjne dla poz. 20-21 (KAS wstępnie wypełnia z PIT-8C
-    brokera), instruuje zostawić wiersz 2 puste, sekcja D 31-35, sekcja L
-    poz. 72.
 
-    `all_reports` daje kontekst cross-year — używany tylko w
-    `_render_loss_carryforward_note` do skanowania okna Y-5..Y-1.
     """
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)
     pos_c = _pit38_section_c_positions(report.year)
@@ -473,8 +430,8 @@ def _render_pit38_filling_instructions(
         lines.append("▌ SEKCJA D — Obliczenie zobowiązania (art. 30b ust. 1)")
         if razem_pl > 0:
             podstawa = razem_pl.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            podatek_pre = razem_pl * TAX_RATE  # poz. podatek_dochodu — zł, gr (NOT rounded)
-            podatek = podatek_pre.quantize(Decimal("1"), rounding=ROUND_HALF_UP)  # poz. nalezny — pełne zł
+            podatek_pre = razem_pl * TAX_RATE
+            podatek = podatek_pre.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             lines.append(f"    poz. {pos_d['straty_lat']} (Straty z lat ubiegłych): puste — patrz uwaga ↓")
             lines.append(f"    poz. {pos_d['podstawa']} (Podstawa, do pełnych zł):  {podstawa} PLN")
             lines.append(f"    poz. {pos_d['stawka']} (Stawka):                    19%")
@@ -533,7 +490,7 @@ def _render_pit38_filling_instructions(
 
 
 def _render_pitzg_attachments(report: YearReport) -> list[str]:
-    """Per-kraj rekomendacje załączników PIT/ZG z konkretnymi liczbami.
+    """
 
     Reguła prawna: PIT/ZG wymagany dla art. 27 ust. 8/9/9a, art. 30b ust. 5a/5b/5e/5f,
     art. 30c ust. 4/5, art. 30e ust. 8/9. NIE wymagany dla art. 30a (dywidendy).
@@ -651,9 +608,6 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
 def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     """Sekcja PIT-36 inne źródła (art. 20 ust. 1) — zwroty broker.
 
-    ADR-0009: REIMBURSEMENT i pokrewne → tutaj, NIE do PIT-38.
-    Numeracja pozycji zmienia się rocznie — instrukcja używa opisowych nazw
-    wierszy zamiast numerów, żeby raport nie zardzewiał przy nowych wariantach.
     """
     lines: list[str] = []
     if not report.pit36_inne_zrodla_events:
@@ -706,18 +660,11 @@ def generate_year_report(
     report: YearReport,
     all_reports: list[YearReport] | None = None,
 ) -> str:
-    """Generate text report for a single tax year — three PIT-38 sections.
 
-    `all_reports` daje cross-year kontekst dla loss carryforward (art. 9 ust. 3)
-    — okno Y-5..Y-1. None → fallback do [report] (tylko własny rok).
-    """
     if all_reports is None:
         all_reports = [report]
     lines: list[str] = []
 
-    # ───────────────────────────────────────────────────────────────
-    # SEKCJA 1: Papiery wartościowe → PIT-38 wiersz 1 (PIT-8C poz. 23-24)
-    # ───────────────────────────────────────────────────────────────
     lines.append("═" * 70)
     lines.append(f" Papiery wartościowe — Rok {report.year}")
     lines.append(_papiery_header_destination(report.year))
@@ -740,9 +687,6 @@ def generate_year_report(
         )
     lines.append("")
 
-    # ───────────────────────────────────────────────────────────────
-    # SEKCJA 2: Instrumenty pochodne → PIT-38 wiersz 3 (PIT-8C poz. 27-28)
-    # ───────────────────────────────────────────────────────────────
     lines.append("═" * 70)
     lines.append(f" Instrumenty pochodne — Rok {report.year}")
     lines.append(_pochodne_header_destination(report.year))
@@ -776,9 +720,6 @@ def generate_year_report(
         lines.append("(brak transakcji w tym roku)")
     lines.append("")
 
-    # ───────────────────────────────────────────────────────────────
-    # SUMA PIT-38 (kontrola)
-    # ───────────────────────────────────────────────────────────────
     lines.append("═" * 70)
     lines.append(f" SUMA PIT-38 (kontrola) — Rok {report.year}")
     lines.append("═" * 70)
@@ -788,17 +729,8 @@ def generate_year_report(
     lines.append(f"PODATEK (19% od dochodu):                      {_fmt(report.pit38_tax)} PLN")
     lines.append("")
 
-    # ───────────────────────────────────────────────────────────────
-    # SEKCJA 2b: Inne źródła (PIT-36 art. 20) — zwroty broker (REIMBURSEMENT)
-    # ───────────────────────────────────────────────────────────────
     lines.extend(_render_pit36_inne_zrodla(report))
 
-    # ───────────────────────────────────────────────────────────────
-    # SEKCJA 3: Dywidendy zagraniczne → PIT-38 sekcja G + PIT/ZG
-    # ───────────────────────────────────────────────────────────────
-    # Numeracja pól w sekcji G zmieniła się od formularza za 2025 r. — przesunięcie o 2.
-    # 2020-2024: poz. 45 (due) / 46 (do odliczenia) / 47 (do zapłaty)
-    # 2025+:     poz. 47 / 48 / 49
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)
 
     lines.append("═" * 70)
@@ -862,8 +794,7 @@ def generate_year_report(
                 cap = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 # deduct_pln allocated by calculator.py greedy-by-date. Σ over
                 # events == cd.tax_to_deduct_pln by construction — no branch
-                # logic here, no per-row recomputation. assert non-None to
-                # surface contract violation early (calculator must allocate).
+                # logic here, no per-row recomputation.
                 assert e.deduct_pln is not None, "calculator did not allocate deduct_pln"
                 deduct = e.deduct_pln
                 lines.append(
@@ -880,18 +811,12 @@ def generate_year_report(
             lines.append("")
     lines.append("")
 
-    # ───────────────────────────────────────────────────────────────
-    # INSTRUKCJA WYPEŁNIENIA PIT-38 — co wpisać w jaką komórkę
-    # ───────────────────────────────────────────────────────────────
     lines.append("═" * 70)
     variant_suffix = " (wariant 18)" if report.year >= _PIT38_W18_FIRST_YEAR else ""
     lines.append(f" INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok {report.year}{variant_suffix}")
     lines.append("═" * 70)
     lines.extend(_render_pit38_filling_instructions(report, all_reports))
 
-    # ───────────────────────────────────────────────────────────────
-    # ZAŁĄCZNIKI PIT/ZG — które kraje, z jakimi liczbami, dlaczego
-    # ───────────────────────────────────────────────────────────────
     lines.append("═" * 70)
     lines.append(f" ZAŁĄCZNIKI PIT/ZG — Rok {report.year}")
     lines.append("═" * 70)
@@ -904,7 +829,6 @@ def generate_positions_report(
     positions: dict[tuple[str, str], list[FifoLot]],
     year: int,
 ) -> str:
-    """Generate open positions report as of year-end."""
     lines: list[str] = [""]
     lines.append("═" * 70)
     lines.append(f" Pozycje otwarte na 31.12.{year} (przeniesione na {year + 1})")
@@ -930,7 +854,7 @@ def generate_csv(
     reports: list[YearReport],
     output_path: str | Path,
 ) -> None:
-    """Generate CSV with all tax events across all years.
+    """
 
     Schema overload: dividend rows reuse trade columns. For Typ="dividend",
     "Przychód oryg./PLN" = gross dividend, "Koszt oryg./PLN" = withholding
@@ -1020,7 +944,6 @@ def write_reports(
     positions: dict[tuple[str, str], list[FifoLot]],
     output_dir: str | Path,
 ) -> list[Path]:
-    """Write all reports to output directory."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 

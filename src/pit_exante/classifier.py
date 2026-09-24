@@ -1,4 +1,3 @@
-"""Classify transactions into tax categories."""
 
 from __future__ import annotations
 
@@ -6,7 +5,6 @@ from .models import TaxCategory, Transaction
 
 
 def classify(t: Transaction) -> TaxCategory:
-    """Map operation type to tax category."""
     match t.operation_type:
         case "TRADE":
             return TaxCategory.BUY if t.sum > 0 else TaxCategory.SELL
