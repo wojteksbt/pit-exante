@@ -20,8 +20,6 @@ Raport Exante w formacie PIT-8C ma konkretne rozbieżności z polskimi przepisam
 3. **Forex (wymiana EUR/USD u brokera).** Ręczna konwersja walut nie jest zdarzeniem podatkowym dla osoby fizycznej (art. 24c dotyczy działalności gospodarczej), ale Exante raportuje ją jako TRADE. Program pomija te pozycje i zalicza wyłącznie prowizję jako koszt.
 4. **Kurs NBP dla kosztu nabycia.** Exante przelicza koszt nabycia papieru po kursie NBP z dnia sprzedaży, nie z dnia zakupu. Ustawa (art. 11a ust. 2) wymaga kursu średniego NBP z ostatniego dnia roboczego poprzedzającego **dzień poniesienia kosztu** (czyli dzień zakupu), nie dzień powstania przychodu. Dla długo utrzymywanej pozycji różnica kursowa między tymi dwoma dniami przekłada się na istotną korektę w PIT-8C — zwykle zaniżone koszty. Program liczy każdy lot FIFO po kursie z D-1 przed datą jego zakupu i zachowuje ten kurs w kolejce aż do sprzedaży.
 
-**W skrócie:** dla CFD i dywidend program jest jedynym źródłem danych (w raporcie Exante ich nie ma). Dla papierów wartościowych — druga, niezależna kalkulacja; rozbieżność vs raport Exante wynika głównie z innej metodologii kursowej (punkt 4).
-
 ## Uwaga podatkowa
 
 Ten program wspiera rozliczenie, ale **nie zastępuje doradztwa podatkowego**. Weryfikuj wyniki z księgową/doradcą.
@@ -59,8 +57,6 @@ python download_transactions.py
 
 Zapisuje `data/transactions.json` (wszystkie transakcje) i `data/symbols.json` (metadane instrumentów). Symbole delisted/przemianowane (404 z API) trafiają do `data/symbols_missing.json` — w takim przypadku dodaj ręcznie wpis do `config/symbol_overrides.json` z właściwym `symbolType`.
 
-Alternatywnie — pobranie przez web UI Exante i wrzucenie CSV do `data/`: szczegóły w [INSTRUKCJA_POBRANIA_DANYCH.md](INSTRUKCJA_POBRANIA_DANYCH.md).
-
 ### 2. Wygeneruj rozliczenie
 
 ```bash
@@ -83,7 +79,7 @@ Zbiorczy CSV: `output/pit_all.csv`.
 pytest
 ```
 
-Pokrywa parser, klasyfikator, NBP API, silnik FIFO, generator raportów. Testy w `tests/` (poziom główny) to jednostkowe z mockami i fixturami; regresja na prawdziwych danych autora jest trzymana poza repozytorium.
+Testy w `tests/` (poziom główny) to jednostkowe z mockami i fixturami; regresja na prawdziwych danych autora jest trzymana poza repozytorium.
 
 ## Architektura
 
@@ -113,7 +109,7 @@ src/pit_exante/
 | CORPORATE ACTION | Reverse split + fractional cash payment | FIFO + sprzedaż ułamka |
 | ROLLOVER | Swap overnight (CFD) | koszt lub przychód (instrumenty pochodne) |
 | SPECIAL FEE / EXCESS MARGIN FEE | Koszt uzyskania przychodu | PIT-38 |
-| REIMBURSEMENT | Zwrot broker za błędne wykonanie zlecenia | **PIT-36 inne źródła (art. 20 ust. 1)** — ADR-0009 |
+| REIMBURSEMENT | Zwrot broker za błędne wykonanie zlecenia | **PIT-36 inne źródła (art. 20 ust. 1)** |
 | AUTOCONVERSION | Pomijane (art. 24c nie dotyczy os. fizycznych) | — |
 | FUNDING / WITHDRAWAL | Pomijane | — |
 | SUBACCOUNT TRANSFER | Pomijane (transfer wewnętrzny) | — |
@@ -129,7 +125,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Metodologia podatkowa
 
-- **Limit z art. 30a ust. 9 (dywidendy) liczony per-UPO 15% × brutto** ("interpretacja B", zgodna z linią KIS i praktyką biur typu PitFx). Alternatywna interpretacja A (cap = 19% × brutto) jest poparta wyrokiem NSA II FSK 1171/22 (28.02.2023) i niektórzy doradcy ją stosują — w obecnej implementacji nie jest dostępna jako tryb. Skala różnicy: dla 2024 r. rzędu ~6 PLN, dla portfeli z większą ekspozycją na kraje pobierające > 15% u źródła (Kanada bez NR301) może rosnąć liniowo.
+- **Limit z art. 30a ust. 9 (dywidendy) liczony per-UPO 15% × brutto** ("interpretacja B", zgodna z linią KIS i praktyką biur typu PitFx). Alternatywna interpretacja A (cap = 19% × brutto) jest poparta wyrokiem NSA II FSK 1171/22 (28.02.2023) i niektórzy doradcy ją stosują — w obecnej implementacji nie jest dostępna jako tryb.
 - **Straty z lat ubiegłych (art. 9 ust. 3 / ust. 6 ustawy o PIT)** — Tool drukuje notę informacyjną w sekcji D PIT-38 z propozycją kwot na podstawie strat z lat widocznych w danych Exante (okno Y-5..Y-1). Tool NIE liczy automatycznie poz. 28/30 i NIE zna strat z innych brokerów / krypto / papierów PL ani historii ile straty już rozliczyłeś — to zostaje decyzją podatnika.
 - **Autoconversion (EUR↔USD u brokera)** jest pomijana jako zdarzenie podatkowe — art. 24c dotyczy działalności gospodarczej. Komercyjne biura (np. PitFx) traktują ją jako zdarzenie kapitałowe. Skutek: nasz dochód kapitałowy może być nieco niższy/wyższy vs raport biura (rząd kilkudziesięciu PLN/rok dla typowej aktywności).
 - **Rounding:** każda pozycja PLN kwantowana do 1 grosza (`ROUND_HALF_UP`) na poziomie zdarzenia. Tolerancja UPO cap: 0,1pp. Końcowe sumy w `pit_YYYY.txt` mogą różnić się od raportu biura o pojedyncze grosze.
@@ -139,7 +135,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — obecnie cicho SKIP. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie. Gdy pojawi się real-data event z innym typem, należy ocenić ekonomiczną zbieżność i albo dodać do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
-- **Reverse split z konsekwencją FIFO** — obecna implementacja waży lots ilością (quantity); poprawne traktowanie wymagałoby ważenia kosztem PLN. W danych autora różnica jest pomijalna.
+- **Reverse split z konsekwencją FIFO** — obecna implementacja waży lots ilością (quantity); poprawne traktowanie wymagałoby ważenia kosztem PLN.
 
 ### Inne
 
