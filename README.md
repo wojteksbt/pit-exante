@@ -47,6 +47,8 @@ EXANTE_ACCOUNT=ABC1234           # Twoje główne konto
 EXANTE_SUBACCOUNTS=ABC1234.001,ABC1234.002  # opcjonalnie, jeśli masz subkonta
 ```
 
+Repo w katalogu synchronizowanym przez iCloud Drive: `.venv` jest dowiązaniem do `.venv.nosync`, którego iCloud nie synchronizuje (w synchronizowanym katalogu iCloud ukrywa pliki `.pth` i Python przestaje widzieć pakiet). Reset środowiska: `rm -rf .venv.nosync && uv sync`.
+
 ## Użycie
 
 ### 1. Pobierz dane
