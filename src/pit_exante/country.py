@@ -22,8 +22,9 @@ class UnknownCountryError(ValueError):
     def __init__(self, what: str):
         super().__init__(
             f"Unknown country for {what}. "
-            f"Add its exchange to _EXCHANGE_COUNTRY in country.py "
-            f"and the country's UPO rate to _COUNTRY_UPO_RATE."
+            f"Add its exchange to _EXCHANGE_COUNTRY in country.py, "
+            f"the country's UPO rate to _COUNTRY_UPO_RATE "
+            f"and its PIT/ZG name to _COUNTRY_FULL_NAME in report.py."
         )
 
 

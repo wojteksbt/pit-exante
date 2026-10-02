@@ -148,15 +148,13 @@ def _papiery_country_breakdown(
     papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
 
     """
-    from .country import UnknownCountryError, derive_country
+    from .country import derive_country
 
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
         if e.income_pln <= 0:
             continue
         country = derive_country(e.symbol, e.currency)
-        if country == "??":
-            raise UnknownCountryError(f"security sale {e.symbol}")
         if country not in breakdown:
             breakdown[country] = [Decimal("0"), Decimal("0")]
         breakdown[country][0] += e.income_pln

@@ -319,6 +319,10 @@ def _handle_tax_withheld(
         return
 
     if symbol not in dividend_txns_by_symbol:
+        if derive_country(symbol, currency=t.currency) == "??":
+            raise UnknownCountryError(
+                f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
+            )
         div_event = DividendEvent(
             date=tx_date,
             symbol="US_TAX_RECALC",
@@ -848,6 +852,14 @@ def calculate(
             raise UnknownCountryError(
                 f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})"
             )
+
+    for event in tax_events:
+        if (
+            event.kind == InstrumentKind.SECURITY
+            and event.income_pln > 0
+            and derive_country(event.symbol, event.currency) == "??"
+        ):
+            raise UnknownCountryError(f"security sale {event.symbol} on {event.date.isoformat()}")
 
     # CFD net presentation: broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3)
     # reports derivatives net because the client never acquires the underlying;

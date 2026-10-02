@@ -131,7 +131,7 @@ class TestPlnDividendUnknownCountry:
             calculator.calculate(path)
 
 
-class TestUnknownCountryDividend:
+class TestUnknownCountry:
     def test_eur_dividend_unknown_exchange_raises(self, tmp_path, stable_nbp_rate):
         from pit_exante.country import UnknownCountryError
 
@@ -148,6 +148,105 @@ class TestUnknownCountryDividend:
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
         with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
+            calculator.calculate(path)
+
+    def test_message_names_every_table_to_extend(self):
+        from pit_exante.country import UnknownCountryError
+
+        msg = str(UnknownCountryError("x"))
+        for table in ("_EXCHANGE_COUNTRY", "_COUNTRY_UPO_RATE", "_COUNTRY_FULL_NAME"):
+            assert table in msg
+
+    def test_sale_unknown_exchange_raises_before_any_file_is_written(self, tmp_path, stable_nbp_rate):
+        from pit_exante import cli
+        from pit_exante.country import UnknownCountryError
+
+        ts_2023 = TS_2024_01_15 - 365 * 86_400_000
+        ts_sell = TS_2024_01_15 + 86_400_000
+        txns = [
+            _txn(
+                uuid="d23",
+                id=1,
+                timestamp=ts_2023,
+                valueDate="2023-01-15",
+                symbolId="AAPL.NASDAQ",
+                operationType="DIVIDEND",
+                sum="10",
+                asset="USD",
+            ),
+            _txn(
+                uuid="b",
+                id=2,
+                operationType="TRADE",
+                symbolId="SAP.XETRA",
+                sum="10",
+                asset="SAP.XETRA",
+                transactionPrice="100",
+                orderId="o1",
+            ),
+            _txn(
+                uuid="bc",
+                id=3,
+                operationType="TRADE",
+                symbolId="SAP.XETRA",
+                sum="-1000",
+                asset="EUR",
+                orderId="o1",
+            ),
+            _txn(
+                uuid="s",
+                id=4,
+                operationType="TRADE",
+                symbolId="SAP.XETRA",
+                sum="-10",
+                asset="SAP.XETRA",
+                transactionPrice="50",
+                timestamp=ts_sell,
+                valueDate="2024-01-16",
+                orderId="o2",
+            ),
+            _txn(
+                uuid="sc",
+                id=5,
+                operationType="TRADE",
+                symbolId="SAP.XETRA",
+                sum="500",
+                asset="EUR",
+                timestamp=ts_sell,
+                valueDate="2024-01-16",
+                orderId="o2",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK", "AAPL.NASDAQ": "STOCK"})
+        out = tmp_path / "out"
+        out.mkdir()
+        for name in ("pit_2023.txt", "pit_2024.txt", "pit_all.csv"):
+            (out / name).write_text("STALE")
+
+        with pytest.raises(UnknownCountryError, match="SAP.XETRA"):
+            cli.main(["--transactions", str(path), "--output", str(out)])
+
+        assert {f.name: f.read_text() for f in out.iterdir()} == {
+            "pit_2023.txt": "STALE",
+            "pit_2024.txt": "STALE",
+            "pit_all.csv": "STALE",
+        }
+
+    def test_tax_refund_for_unknown_exchange_without_dividend_raises(self, tmp_path, stable_nbp_rate):
+        from pit_exante.country import UnknownCountryError
+
+        txns = [
+            _txn(
+                uuid="t1",
+                id=1,
+                operationType="US TAX",
+                sum="5.0",
+                asset="EUR",
+                comment="10 shares ExD 2024-01-10 PD 2024-01-15 dividend SAP.XETRA 50.00 EUR",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
+        with pytest.raises(UnknownCountryError, match="SAP.XETRA"):
             calculator.calculate(path)
 
 

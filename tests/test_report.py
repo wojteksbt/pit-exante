@@ -653,15 +653,6 @@ class TestPapieryCountryBreakdown:
             details="",
         )
 
-    def test_sale_on_unknown_exchange_raises(self):
-        from pit_exante.country import UnknownCountryError
-        from pit_exante.models import YearReport
-        from pit_exante.report import _papiery_country_breakdown
-
-        r = YearReport(year=2024, papiery_wart_events=[self._event("SAP.XETRA", "sell", "500", "400")])
-        with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
-            _papiery_country_breakdown(r)
-
     def test_fx_and_generic_fees_do_not_raise(self):
         from pit_exante.models import YearReport
         from pit_exante.report import _papiery_country_breakdown

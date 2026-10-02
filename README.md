@@ -120,7 +120,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Zakres geograficzny i walutowy
 
-- **Wspierane giełdy:** NYSE, NASDAQ, ARCA, BATS (USA), TMX (Kanada), SOMX (Szwecja). Inwestycja na innej giełdzie (XETRA, LSE, SWX, EURONEXT, ASX itd.) → fail-fast `UnknownCountryError` z prośbą o dodanie wpisu do `_EXCHANGE_COUNTRY` w `country.py` razem ze stawką UPO.
+- **Wspierane giełdy:** NYSE, NASDAQ, ARCA, BATS (USA), TMX (Kanada), SOMX (Szwecja). Inwestycja na innej giełdzie (XETRA, LSE, SWX, EURONEXT, ASX itd.) → fail-fast `UnknownCountryError` z prośbą o dodanie giełdy do `_EXCHANGE_COUNTRY` i stawki UPO do `_COUNTRY_UPO_RATE` w `country.py` oraz nazwy kraju (PIT/ZG poz. 6) do `_COUNTRY_FULL_NAME` w `report.py`.
 - **Wspierane waluty:** lista `BARE_CURRENCIES` w `models.py` i `_VALID_NBP_CURRENCIES` w `nbp.py` — obie trzeba rozszerzyć razem; inna waluta → fail-fast w `nbp.py`.
 
 ### Metodologia podatkowa
