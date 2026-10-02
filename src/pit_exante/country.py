@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from decimal import Decimal
@@ -17,6 +16,16 @@ _EXCHANGE_COUNTRY: dict[str, str] = {
     "TMX": "CA",
     "SOMX": "SE",
 }
+
+
+class UnknownCountryError(ValueError):
+    def __init__(self, what: str):
+        super().__init__(
+            f"Unknown country for {what}. "
+            f"Add its exchange to _EXCHANGE_COUNTRY in country.py "
+            f"and the country's UPO rate to _COUNTRY_UPO_RATE."
+        )
+
 
 # Stawki UPO (umów o unikaniu podwójnego opodatkowania) dla dywidend portfelowych.
 _COUNTRY_UPO_RATE: dict[str, Decimal] = {
@@ -38,7 +47,6 @@ def derive_country(
     currency: str | None = None,
     overrides: dict[str, str] | None = None,
 ) -> str:
-
     if overrides and symbol in overrides:
         return overrides[symbol]
 
@@ -61,9 +69,7 @@ def upo_rate(country: str) -> Decimal:
 
 
 def is_below_upo_threshold(country: str, events: list[DividendEvent]) -> bool:
-    """Czy kraj jest w branch'u "no cap clamping" dla limitu z art. 30a ust. 9.
-
-    """
+    """Czy kraj jest w branch'u "no cap clamping" dla limitu z art. 30a ust. 9."""
     gross_orig = sum((e.gross_amount for e in events), Decimal("0"))
     paid_orig = sum((e.tax_withheld for e in events), Decimal("0"))
     if gross_orig <= 0:

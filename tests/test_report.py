@@ -635,6 +635,46 @@ class TestPapieryCountryBreakdown:
         if any(any(ex in e.symbol for ex in us_exchanges) for e in r.papiery_wart_events if e.income_pln > 0):
             assert "US" in breakdown
 
+    @staticmethod
+    def _event(symbol: str, event_type: str, income: str, cost: str, currency: str = "EUR"):
+        from pit_exante.models import TaxEvent
+
+        return TaxEvent(
+            date=date(2024, 3, 1),
+            symbol=symbol,
+            account_id="TEST0001",
+            event_type=event_type,
+            income_original=Decimal(income),
+            cost_original=Decimal(cost),
+            income_pln=Decimal(income),
+            cost_pln=Decimal(cost),
+            currency=currency,
+            nbp_rate=Decimal("1"),
+            details="",
+        )
+
+    def test_sale_on_unknown_exchange_raises(self):
+        from pit_exante.country import UnknownCountryError
+        from pit_exante.models import YearReport
+        from pit_exante.report import _papiery_country_breakdown
+
+        r = YearReport(year=2024, papiery_wart_events=[self._event("SAP.XETRA", "sell", "500", "400")])
+        with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
+            _papiery_country_breakdown(r)
+
+    def test_fx_and_generic_fees_do_not_raise(self):
+        from pit_exante.models import YearReport
+        from pit_exante.report import _papiery_country_breakdown
+
+        r = YearReport(
+            year=2024,
+            papiery_wart_events=[
+                self._event("EUR/USD.E.FX", "fee", "0", "2", currency="USD"),
+                self._event("FEE", "fee", "0", "3"),
+            ],
+        )
+        assert _papiery_country_breakdown(r) == {}
+
 
 class TestPit38InstructionsNumericalCorrectness:
     """Wartości pokazywane w 'INSTRUKCJA WYPEŁNIENIA PIT-38' MUSZĄ matchować

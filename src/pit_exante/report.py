@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import csv
@@ -44,18 +43,14 @@ def _render_event_table(events: list[TaxEvent]) -> list[str]:
 
 
 def _pit38_dividend_positions(year: int) -> tuple[int, int, int]:
-    """PIT-38 sekcja G — numeracja pól (due, do_odliczenia, do_zapłaty).
-
-    """
+    """PIT-38 sekcja G — numeracja pól (due, do_odliczenia, do_zapłaty)."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 47, 48, 49
     return 45, 46, 47
 
 
 def _pit38_total_to_pay_position(year: int) -> int:
-    """PIT-38 'PODATEK DO ZAPŁATY' (suma sekcji G) — pozycja w formularzu.
-
-    """
+    """PIT-38 'PODATEK DO ZAPŁATY' (suma sekcji G) — pozycja w formularzu."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 51
     return 49
@@ -113,9 +108,7 @@ def _pit38_section_d_positions(year: int) -> dict[str, int]:
 
 
 def _pit38_pitzg_count_position(year: int) -> int:
-    """PIT-38 sekcja L 'Informacje o załącznikach' — liczba PIT/ZG.
-
-    """
+    """PIT-38 sekcja L 'Informacje o załącznikach' — liczba PIT/ZG."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 72
     return 69
@@ -134,14 +127,12 @@ def _country_full_name(code: str) -> str:
 
 
 def _papiery_header_destination(year: int) -> str:
-
     if year >= _PIT38_W18_FIRST_YEAR:
         return " → PIT-8C poz. 35/36 → PIT-38 sekcja C wiersz 1 (poz. 20-21, wstępnie wypełnione)"
     return " → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23)"
 
 
 def _pochodne_header_destination(year: int) -> str:
-
     if year >= _PIT38_W18_FIRST_YEAR:
         return " → ujęte w PIT-8C poz. 35/36 razem z papierami (broker łączy CFD i akcje)"
     return " → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23, sumują z papierami)"
@@ -157,7 +148,7 @@ def _papiery_country_breakdown(
     papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
 
     """
-    from .country import derive_country
+    from .country import UnknownCountryError, derive_country
 
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
@@ -165,7 +156,7 @@ def _papiery_country_breakdown(
             continue
         country = derive_country(e.symbol, e.currency)
         if country == "??":
-            continue
+            raise UnknownCountryError(f"security sale {e.symbol}")
         if country not in breakdown:
             breakdown[country] = [Decimal("0"), Decimal("0")]
         breakdown[country][0] += e.income_pln
@@ -239,9 +230,7 @@ def _render_section_c_w18_compare(
     *,
     pos_c: dict[str, int],
 ) -> tuple[list[str], Decimal]:
-    """Sekcja C wariant 18 (rok ≥ 2025) — compare-with-prefill.
-
-    """
+    """Sekcja C wariant 18 (rok ≥ 2025) — compare-with-prefill."""
     papiery_inc = report.papiery_wart_income
     papiery_cost = report.papiery_wart_cost
     papiery_pl = papiery_inc - papiery_cost
@@ -310,9 +299,7 @@ def _render_loss_carryforward_note(
     all_reports: list[YearReport],
     razem_pl: Decimal,
 ) -> list[str]:
-    """Nuta informacyjna o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
-
-    """
+    """Nuta informacyjna o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6)."""
     if razem_pl == 0:
         return []
 
@@ -395,9 +382,7 @@ def _render_pit38_filling_instructions(
     report: YearReport,
     all_reports: list[YearReport],
 ) -> list[str]:
-    """Konkretne instrukcje wypełnienia PIT-38, year-aware.
-
-    """
+    """Konkretne instrukcje wypełnienia PIT-38, year-aware."""
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)
     pos_c = _pit38_section_c_positions(report.year)
     pos_d = _pit38_section_d_positions(report.year)
@@ -602,9 +587,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
 
 
 def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
-    """Sekcja PIT-36 inne źródła (art. 20 ust. 1) — zwroty broker.
-
-    """
+    """Sekcja PIT-36 inne źródła (art. 20 ust. 1) — zwroty broker."""
     lines: list[str] = []
     if not report.pit36_inne_zrodla_events:
         return lines
@@ -656,7 +639,6 @@ def generate_year_report(
     report: YearReport,
     all_reports: list[YearReport] | None = None,
 ) -> str:
-
     if all_reports is None:
         all_reports = [report]
     lines: list[str] = []

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -10,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .classifier import classify
-from .country import derive_country, is_below_upo_threshold, upo_rate
+from .country import UnknownCountryError, derive_country, is_below_upo_threshold, upo_rate
 from .fifo import FifoEngine
 from .models import (
     BARE_CURRENCIES,
@@ -86,7 +85,6 @@ def _classify_event_kind(
 
 
 def _normalize_account(account_id: str) -> str:
-
     parts = account_id.rsplit(".", 1)
     if len(parts) == 2 and parts[1].isdigit():
         return parts[0]
@@ -172,7 +170,6 @@ def _fx_commission_event(
     execution_date_map: dict[str, date],
     commission_map: dict[str, Decimal],
 ) -> TaxEvent | None:
-
     exec_date = execution_date_map.get(t.order_id) if t.order_id else None
     tx_date = exec_date or _effective_date(t)
     commission = commission_map.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
@@ -266,7 +263,6 @@ def _handle_tax_withheld(
     tax_to_dividend_map: dict[str, DividendEvent],
     unlinked_tax_entries: list[Transaction],
 ) -> None:
-
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
     nbp_rate = get_rate(t.currency, tx_date)
@@ -661,15 +657,6 @@ def calculate(
                 symbol = t.symbol_id or t.asset
                 country = derive_country(symbol, currency=t.currency)
 
-                if country == "??" and t.currency == "PLN":
-                    raise ValueError(
-                        f"Unknown country for PLN dividend {symbol} "
-                        f"(uuid={t.uuid}, date={tx_date.isoformat()}, "
-                        f"comment={t.comment!r}). "
-                        f"Add exchange to _EXCHANGE_COUNTRY in country.py, "
-                        f"or set country explicitly."
-                    )
-
                 div_event = DividendEvent(
                     date=tx_date,
                     symbol=symbol,
@@ -856,6 +843,10 @@ def calculate(
                 f"{div.date.isoformat()}. Księgowanie wymaga konsultacji z "
                 f"doradcą — sekcja G (zwykła zagraniczna) vs sekcja C wiersz 3 "
                 f"(instrumenty pochodne). Po decyzji: dodaj override do code path."
+            )
+        if div.country == "??":
+            raise UnknownCountryError(
+                f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})"
             )
 
     # CFD net presentation: broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3)

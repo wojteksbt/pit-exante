@@ -131,6 +131,26 @@ class TestPlnDividendUnknownCountry:
             calculator.calculate(path)
 
 
+class TestUnknownCountryDividend:
+    def test_eur_dividend_unknown_exchange_raises(self, tmp_path, stable_nbp_rate):
+        from pit_exante.country import UnknownCountryError
+
+        txns = [
+            _txn(
+                uuid="div1",
+                id=1,
+                timestamp=TS_2024_01_15,
+                symbolId="SAP.XETRA",
+                operationType="DIVIDEND",
+                sum="100.0",
+                asset="EUR",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
+        with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
+            calculator.calculate(path)
+
+
 class TestRefundCrossYear:
     def test_refund_in_later_year_raises(self, tmp_path, stable_nbp_rate):
         # Dividend in 2024, standalone US TAX refund in 2025 → cross-year.
