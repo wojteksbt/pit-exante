@@ -22,3 +22,6 @@ tests/personal/
 
 # Python build artifacts
 *.egg-info/
+
+.venv
+.venv.nosync/
