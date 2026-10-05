@@ -50,7 +50,6 @@ def _pit38_dividend_positions(year: int) -> tuple[int, int, int]:
 
 
 def _pit38_total_to_pay_position(year: int) -> int:
-    """PIT-38 'PODATEK DO ZAPŁATY' (suma sekcji G) — pozycja w formularzu."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 51
     return 49
@@ -108,7 +107,6 @@ def _pit38_section_d_positions(year: int) -> dict[str, int]:
 
 
 def _pit38_pitzg_count_position(year: int) -> int:
-    """PIT-38 sekcja L 'Informacje o załącznikach' — liczba PIT/ZG."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 72
     return 69
@@ -228,7 +226,6 @@ def _render_section_c_w18_compare(
     *,
     pos_c: dict[str, int],
 ) -> tuple[list[str], Decimal]:
-    """Sekcja C wariant 18 (rok ≥ 2025) — compare-with-prefill."""
     papiery_inc = report.papiery_wart_income
     papiery_cost = report.papiery_wart_cost
     papiery_pl = papiery_inc - papiery_cost
@@ -297,7 +294,6 @@ def _render_loss_carryforward_note(
     all_reports: list[YearReport],
     razem_pl: Decimal,
 ) -> list[str]:
-    """Nuta informacyjna o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6)."""
     if razem_pl == 0:
         return []
 
@@ -380,7 +376,6 @@ def _render_pit38_filling_instructions(
     report: YearReport,
     all_reports: list[YearReport],
 ) -> list[str]:
-    """Konkretne instrukcje wypełnienia PIT-38, year-aware."""
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)
     pos_c = _pit38_section_c_positions(report.year)
     pos_d = _pit38_section_d_positions(report.year)
@@ -585,7 +580,6 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
 
 
 def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
-    """Sekcja PIT-36 inne źródła (art. 20 ust. 1) — zwroty broker."""
     lines: list[str] = []
     if not report.pit36_inne_zrodla_events:
         return lines
