@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -15,12 +14,10 @@ _CACHE_PATH = Path(__file__).parent.parent.parent / "data" / "nbp_cache.json"
 
 _NBP_ARCHIVE_START_YEAR = 2002
 
-# Margin for hypothetical
-# 6+-day closure if Sejm legislates further holidays.
+# Margin for hypothetical 6+-day closure if Sejm legislates further holidays.
 _MAX_FALLBACK_DAYS = 7
 
-# 4xx is NOT
-# retried — 404 is a real signal of "no publication that day".
+# 4xx is NOT retried — 404 is a real signal of "no publication that day".
 _RETRY_DELAYS_S = (1, 2, 4)
 
 # PLN is handled by an early-return in get_rate (rate=1, no API call).
@@ -33,9 +30,7 @@ _last_request_time: float = 0.0
 
 
 def use_cache(path: Path) -> None:
-    """Point the rate cache at another file (e.g. a frozen test fixture).
-
-    """
+    """Point the rate cache at another file (e.g. a frozen test fixture)."""
     global _CACHE_PATH, _cache, _cache_loaded, _cache_dirty
     _CACHE_PATH = Path(path)
     _cache = {}
@@ -60,7 +55,7 @@ def _save_cache() -> None:
 
 
 def _fetch_from_api(currency: str, d: date) -> Decimal | None:
-    """Fetch rate from NBP API. Returns None on 404 (no publication that day).
+    """Returns None on 404 (no publication that day).
 
     Raises RuntimeError if NBP returns a rate for a different date or currency
     than requested (defensive — guards against silent corruption if NBP API
@@ -109,7 +104,6 @@ def _fetch_from_api(currency: str, d: date) -> Decimal | None:
 
 
 def get_rate(currency: str, transaction_date: date) -> Decimal:
-
     cur = currency.upper()
     if cur == "PLN":
         return Decimal("1")

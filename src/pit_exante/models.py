@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -33,7 +32,6 @@ class TaxCategory(Enum):
 
 
 class InstrumentKind(Enum):
-
     SECURITY = "security"
     DERIVATIVE = "derivative"
     OTHER_SOURCES = "other_sources"
@@ -44,7 +42,6 @@ class UnknownInstrumentError(KeyError):
 
 
 class UnknownTypeError(ValueError):
-
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
             f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. "
@@ -104,8 +101,7 @@ class TaxEvent:
     nbp_rate: Decimal
     details: str
     kind: InstrumentKind = None  # type: ignore[assignment]
-    # Default None to allow gradual
-    # migration of existing tests that construct TaxEvent without kind.
+    # Default None to allow gradual migration of existing tests that construct TaxEvent without kind.
 
     def __post_init__(self):
         if self.kind is None:
@@ -130,7 +126,6 @@ class DividendEvent:
 
 @dataclass
 class CountryDividend:
-
     country: str
     income_pln: Decimal = Decimal("0")
     tax_paid_pln: Decimal = Decimal("0")  # WHT faktycznie zapłacony za granicą

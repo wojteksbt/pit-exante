@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import re
@@ -14,9 +13,7 @@ _pln = to_pln
 
 class FifoEngine:
     """
-
-    Short positions are used for
-    forex/derivative instruments where you can sell before buying.
+    Short positions are used for forex/derivative instruments where you can sell before buying.
     """
 
     def __init__(self) -> None:
@@ -67,7 +64,6 @@ class FifoEngine:
         sell_commission: Decimal,
         nbp_rate_sell: Decimal,
     ) -> TaxEvent:
-
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
@@ -152,7 +148,6 @@ class FifoEngine:
         commission: Decimal,
         nbp_rate_buy: Decimal,
     ) -> TaxEvent:
-
         key = self._key(account_id, symbol)
         queue = self._short_queues[key]
 
@@ -205,7 +200,6 @@ class FifoEngine:
         new_for_old: int,
         old_shares: int,
     ) -> None:
-
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
@@ -226,7 +220,6 @@ class FifoEngine:
         currency: str,
         nbp_rate: Decimal,
     ) -> list[TaxEvent]:
-
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 

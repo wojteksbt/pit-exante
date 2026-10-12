@@ -61,9 +61,7 @@ def derive_country(
 
 
 def upo_rate(country: str) -> Decimal:
-    """Stawka UPO dla dywidendy z danego kraju.
-
-    Default = 19% PL (TAX_RATE) gdy brak UPO — zgodnie z art. 30a ust. 9
+    """Default = 19% PL (TAX_RATE) gdy brak UPO — zgodnie z art. 30a ust. 9
     cap nie może przekroczyć krajowych 19% i tyle.
     """
     return _COUNTRY_UPO_RATE.get(country, TAX_RATE)

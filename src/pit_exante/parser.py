@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -23,7 +22,6 @@ _EXCHANGE_CURRENCY: dict[str, str] = {
 
 def _build_orderid_currency_map(raw: list[dict]) -> dict[str, str]:
     """
-
     Each TRADE order in Exante has paired rows with the same orderId: the
     instrument leg (asset = symbolId) and the cash leg (asset is a bare
     currency). The cash leg's asset is the empirical settlement currency.
@@ -49,7 +47,6 @@ def _derive_currency(
     orderid_currency_map: dict[str, str] | None = None,
     order_id: str | None = None,
 ) -> str:
-
     if asset in BARE_CURRENCIES:
         return asset
 
@@ -82,7 +79,6 @@ def _parse_date(value: str | None) -> date | None:
 
 
 def parse_transactions(path: str | Path) -> list[Transaction]:
-
     with open(path) as f:
         raw = json.load(f)
 
@@ -120,7 +116,6 @@ def parse_transactions(path: str | Path) -> list[Transaction]:
 
 
 def is_instrument_trade(t: Transaction) -> bool:
-
     if t.operation_type != "TRADE":
         return False
     return t.transaction_price is not None and t.asset not in BARE_CURRENCIES

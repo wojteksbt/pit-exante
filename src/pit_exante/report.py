@@ -12,7 +12,6 @@ _PIT38_W18_FIRST_YEAR = 2025
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
     """
-
     NBSP a nie zwykła spacja — utrzymuje wyrównanie kolumn i nie myli
     parserów CSV / split() (które tnęły po zwykłej spacji).
     """
@@ -140,11 +139,8 @@ def _papiery_country_breakdown(
     report: YearReport,
 ) -> dict[str, tuple[Decimal, Decimal]]:
     """
-
-    Opłaty (event_type=fee)
-    nie mają country attribution w tym modelu — sumują się tylko w łącznych
-    papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
-
+    Opłaty (event_type=fee) nie mają country attribution w tym modelu — sumują się
+    tylko w łącznych papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
     """
     from .country import derive_country
 
@@ -465,7 +461,6 @@ def _render_pit38_filling_instructions(
 
 def _render_pitzg_attachments(report: YearReport) -> list[str]:
     """
-
     Reguła prawna: PIT/ZG wymagany dla art. 27 ust. 8/9/9a, art. 30b ust. 5a/5b/5e/5f,
     art. 30c ust. 4/5, art. 30e ust. 8/9. NIE wymagany dla art. 30a (dywidendy).
     """
@@ -825,7 +820,6 @@ def generate_csv(
     output_path: str | Path,
 ) -> None:
     """
-
     Schema overload: dividend rows reuse trade columns. For Typ="dividend",
     "Przychód oryg./PLN" = gross dividend, "Koszt oryg./PLN" = withholding
     tax (NOT a cost). Filter by Typ before summing cost columns.
