@@ -13,8 +13,17 @@ _EXCHANGE_COUNTRY: dict[str, str] = {
     "NASDAQ": "US",
     "ARCA": "US",
     "BATS": "US",
+    "AMEX": "US",
+    "US": "US",
     "TMX": "CA",
     "SOMX": "SE",
+}
+
+_SYMBOL_COUNTRY: dict[str, str] = {
+    "SIRIUS.LSE": "IE",
+    "ANTARES.XETRA": "IE",
+    "VEGA.XETRA": "IE",
+    "SCHEAT.XETRA": "DE",
 }
 
 
@@ -33,6 +42,8 @@ _COUNTRY_UPO_RATE: dict[str, Decimal] = {
     "US": Decimal("0.15"),  # UPO PL-USA art. 11 (Dz.U. 1976 nr 31 poz. 178)
     "CA": Decimal("0.15"),  # UPO PL-Kanada art. 10 (Dz.U. 2013 poz. 1371)
     "SE": Decimal("0.15"),  # UPO PL-Szwecja art. 10
+    "IE": Decimal("0.15"),  # UPO PL-Irlandia art. 10
+    "DE": Decimal("0.15"),  # UPO PL-Niemcy art. 10
 }
 
 # Tolerancja na zaokrąglenia kursów — gdy efektywna stawka WHT w walucie
@@ -50,6 +61,8 @@ def derive_country(
 ) -> str:
     if overrides and symbol in overrides:
         return overrides[symbol]
+    if symbol in _SYMBOL_COUNTRY:
+        return _SYMBOL_COUNTRY[symbol]
 
     exchange = symbol.rsplit(".", 1)[-1] if "." in symbol else ""
     country = _EXCHANGE_COUNTRY.get(exchange, "??")

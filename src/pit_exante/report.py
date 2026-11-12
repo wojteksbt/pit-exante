@@ -115,6 +115,8 @@ _COUNTRY_FULL_NAME = {
     "US": "STANY ZJEDNOCZONE AMERYKI",
     "CA": "KANADA",
     "SE": "SZWECJA",
+    "IE": "IRLANDIA",
+    "DE": "NIEMCY",
 }
 
 

@@ -43,6 +43,11 @@ class TestDeriveCountryFromExchange:
 
         assert derive_country("HADAR.SOMX") == "SE"
 
+    def test_irish_fund_on_xetra_is_ie(self):
+        from pit_exante.country import derive_country
+
+        assert derive_country("ANTARES.XETRA", currency="USD") == "IE"
+
 
 class TestDeriveCountryCurrencyOverride:
     """CAD dividend on US exchange → Canada."""

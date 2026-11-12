@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import time
 from base64 import b64encode
 from datetime import datetime
@@ -95,6 +96,11 @@ def main():
     for sub in subaccounts:
         print(f"Fetching {sub}...")
         all_txns.extend(download_all(sub))
+
+    if not all_txns:
+        sys.exit(
+            f"Exante returned 0 transactions for {subaccounts} — check EXANTE_SUBACCOUNTS; data/ left untouched"
+        )
 
     all_txns.sort(key=lambda t: t["timestamp"])
 
