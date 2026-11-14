@@ -147,14 +147,14 @@ class TestUnknownCountry:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
-        with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
+        with pytest.raises(UnknownCountryError, match="_SYMBOL_COUNTRY"):
             calculator.calculate(path)
 
     def test_message_names_every_table_to_extend(self):
         from pit_exante.country import UnknownCountryError
 
         msg = str(UnknownCountryError("x"))
-        for table in ("_EXCHANGE_COUNTRY", "_COUNTRY_UPO_RATE", "_COUNTRY_FULL_NAME"):
+        for table in ("_SYMBOL_COUNTRY", "_COUNTRY_UPO_RATE", "_COUNTRY_FULL_NAME"):
             assert table in msg
 
     def test_sale_unknown_exchange_raises_before_any_file_is_written(self, tmp_path, stable_nbp_rate):
