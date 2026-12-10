@@ -47,3 +47,17 @@ def test_commit_message_comment_lines_are_ignored(tmp_path, monkeypatch):
     assert guard.main(["--commit-msg", str(msg)]) == 0
     msg.write_text(f"Fix rounding\n\nClaude-Session: {LINK}\n")
     assert guard.main(["--commit-msg", str(msg)]) == 1
+
+
+@pytest.mark.parametrize("text", ["'12\\xa0345,67'", "12_345.67", "12\u202f345,67"])
+def test_amount_written_with_an_escaped_separator_is_caught(text):
+    assert guard.amount_pattern("12345.67").search(guard.normalise(text))
+
+
+def test_whole_zloty_amounts(tmp_path):
+    listing = tmp_path / "list.txt"
+    listing.write_text("54321.00\n4321.56\n")
+    patterns = guard.load_patterns(listing)
+    assert guard.findings("PIT-8C poz. 35: 54 321 zł", patterns)
+    assert guard.findings("koszt po zaokrągleniu 4322 zł", patterns)
+    assert not guard.findings("4322.50", patterns)

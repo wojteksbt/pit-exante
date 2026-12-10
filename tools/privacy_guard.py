@@ -3,7 +3,10 @@
 Personal entries come from a private, untracked list (default prywatne/privacy-guard.txt,
 override with PRIVACY_GUARD_LIST), one per line:
 
-    12345.67      an amount, caught in any spelling: 12345.67, 12345,67, 12 345,67, 12,345.67
+    12345.67      an amount, caught in any spelling: 12345.67, 12345,67, 12 345,67, 12,345.67,
+                  and with the separator escaped in source (12\\xa0345,67, 12_345.67);
+                  an amount ending in .00, or rounded to whole złoty from 1000 up (unless the
+                  result is a round hundred), also matches without decimals
     re:<regex>    any other pattern, e.g. an account number format
     # comment
 
@@ -18,6 +21,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 SESSION_LINK = re.compile(r"claude\.ai/code/session_|^Claude-Session:", re.MULTILINE)
@@ -30,8 +34,22 @@ def amount_pattern(amount: str) -> re.Pattern[str]:
     while whole:
         groups.insert(0, whole[-3:])
         whole = whole[:-3]
-    body = _SEP.join(groups) + (rf"[.,]{frac}" if frac else "")
-    return re.compile(rf"(?<![\d.,]){body}(?![\d]|[.,]\d)")
+    body = _SEP.join(groups)
+    if frac == "00":
+        tail = r"(?:[.,]00)?"
+    elif frac:
+        tail = rf"[.,]{frac}"
+    else:
+        tail = ""
+    return re.compile(rf"(?<![\w.,]){body}{tail}(?![\w]|[.,]\d)")
+
+
+# Thousands separators written as escapes or Python digit grouping, as they appear in source code.
+_ESCAPED_SEP = re.compile(r"\\x[aA]0|\\u00[aA]0|\\u202[fF]|[\u202f']|(?<=\d)_(?=\d)")
+
+
+def normalise(line: str) -> str:
+    return _ESCAPED_SEP.sub(" ", line)
 
 
 def load_patterns(path: Path) -> list[re.Pattern[str]]:
@@ -42,7 +60,13 @@ def load_patterns(path: Path) -> list[re.Pattern[str]]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        patterns.append(re.compile(line[3:]) if line.startswith("re:") else amount_pattern(line))
+        if line.startswith("re:"):
+            patterns.append(re.compile(line[3:]))
+            continue
+        patterns.append(amount_pattern(line))
+        whole = Decimal(line).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        if whole >= 1000 and whole != Decimal(line) and whole % 100:
+            patterns.append(amount_pattern(f"{whole}.00"))
     return patterns
 
 
@@ -51,7 +75,8 @@ def findings(text: str, patterns: list[re.Pattern[str]]) -> list[tuple[int, str]
     for lineno, line in enumerate(text.splitlines(), start=1):
         if SESSION_LINK.search(line):
             hits.append((lineno, "Claude session link"))
-        hits.extend((lineno, "entry from the private list") for p in patterns if p.search(line))
+        plain = normalise(line)
+        hits.extend((lineno, "entry from the private list") for p in patterns if p.search(plain))
     return hits
 
 

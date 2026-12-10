@@ -9,8 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       - run: uv run --frozen ruff check src tests examples tools
       - run: uv run --frozen ruff format --check src tests examples tools
       - run: uv run --frozen pytest
+      - name: No Claude session links in commit messages
+        run: git log --format=%B | python3 tools/privacy_guard.py --commit-msg /dev/stdin
