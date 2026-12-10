@@ -1,8 +1,38 @@
 # PIT Exante
 
-Kalkulator polskiego podatku PIT dla inwestorów korzystających z brokera [Exante](https://exante.eu). Generuje dane do formularza **PIT-38** (zyski kapitałowe z papierów wartościowych i CFD, dywidendy zagraniczne w sekcji G, załączniki PIT/ZG dla dochodów z art. 30b) oraz **PIT-36** (zwroty od brokera jako inne źródła) osobno dla każdego roku podatkowego.
+[![CI](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml/badge.svg)](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml)
+
+**A Polish capital-gains tax calculator for [Exante](https://exante.eu) broker accounts.** It downloads the full transaction history from the Exante API, converts every trade, dividend and fee to PLN at the central-bank (NBP) rate the law prescribes, matches lots FIFO, and writes per-year filing instructions for the PIT-38 return, its PIT/ZG attachments and PIT-36. The broker issues its own tax form (PIT-8C), but it departs from Polish tax law in four places — CFDs, foreign dividends, currency conversions and the exchange rate for the cost of long-held positions — listed below in Polish.
+
+```bash
+uv sync
+uv run pit-exante --transactions examples/transactions.json --output /tmp/pit-example
+uv run pytest
+```
+
+The second line runs on a synthetic account in [`examples/`](examples/) — fictional instruments, real NBP rates, cached next to the data, so no broker account and no API calls — and writes the same reports as the committed sample, e.g. [`examples/output/pit_2025.txt`](examples/output/pit_2025.txt).
+
+Money is `Decimal`, rounded half-up per event; each FIFO lot keeps the rate of its own purchase day; and the calculator stops on anything it cannot classify with certainty — an unknown country, currency, operation type or instrument — instead of guessing ([ADR-0002](docs/adr/0002-fail-fast-tax-anomalies.md)). Legal judgment calls are recorded, with the readings that were rejected, in [`docs/adr/`](docs/adr/).
+
+The reports, the ADRs and the rest of this README are in Polish. Terms that also appear in code:
+
+| Polish | English |
+|---|---|
+| papiery wartościowe (`papiery_wart_*`) | securities |
+| instrumenty pochodne (`pochodne_*`) | derivatives (here: CFDs) |
+| przychód / koszt / dochód / strata | income / cost / profit / loss |
+| dywidendy, podatek u źródła | dividends, withholding tax |
+| inne źródła (`pit36_inne_zrodla_*`) | "other sources" income, filed on PIT-36 |
+| UPO | double-taxation treaty |
+| poz. | numbered field of a tax form |
+
+## How it was built
+
+The author wrote it with Claude Code, Anthropic's coding agent, as a pair programmer. The working rules: a bug fix comes with a test that reproduces the bug; a legal judgment call gets an ADR with the alternatives that were rejected; the yearly totals were checked against an independent tax-filing service's statements for four tax years ([ADR-0001](docs/adr/0001-pitfx-empirical-reference.md)); and before each filing the code runs against the author's own transaction history as a private regression suite, kept outside this repository.
 
 ## Co robi
+
+Polski kalkulator podatku dla inwestorów korzystających z brokera Exante: dane do **PIT-38** (zyski kapitałowe z papierów wartościowych i CFD, dywidendy zagraniczne w sekcji G, załączniki PIT/ZG dla dochodów z art. 30b) oraz **PIT-36** (zwroty od brokera jako inne źródła), osobno dla każdego roku podatkowego.
 
 - Pobiera całą historię transakcji z Exante (REST API) oraz metadane instrumentów
 - Przelicza każdą transakcję na PLN po kursie NBP z ostatniego dnia roboczego poprzedzającego datę transakcji (art. 11a ust. 1-2 ustawy o PIT)
@@ -26,15 +56,15 @@ Ten program wspiera rozliczenie, ale **nie zastępuje doradztwa podatkowego**. W
 
 ## Wymagania
 
-- Python w wersji minimalnej z `pyproject.toml` (klucz `requires-python`)
+- [uv](https://docs.astral.sh/uv/) (instaluje Pythona w wersji z `requires-python` i zależności z `uv.lock`)
 - Konto Exante z dostępem do API (wygeneruj w panelu: Account > API Access)
-- VPN do Polski jeśli API blokuje Twój region
 
 ## Setup
 
 ```bash
-git clone <this-repo>
+git clone https://github.com/wojteksbt/pit-exante.git
 cd pit-exante
+uv sync
 cp .env.example .env
 ```
 
@@ -47,52 +77,56 @@ EXANTE_ACCOUNT=ABC1234           # Twoje główne konto
 EXANTE_SUBACCOUNTS=ABC1234.001,ABC1234.002  # opcjonalnie, jeśli masz subkonta
 ```
 
-Repo w katalogu synchronizowanym przez iCloud Drive: `.venv` jest dowiązaniem do `.venv.nosync`, którego iCloud nie synchronizuje (w synchronizowanym katalogu iCloud ukrywa pliki `.pth` i Python przestaje widzieć pakiet). Reset środowiska: `rm -rf .venv.nosync && uv sync`.
-
 ## Użycie
 
 ### 1. Pobierz dane
 
 ```bash
-python download_transactions.py
+uv run pit-exante-download
 ```
 
-Zapisuje `data/transactions.json` (wszystkie transakcje) i `data/symbols.json` (metadane instrumentów). Symbole delisted/przemianowane (404 z API) trafiają do `data/symbols_missing.json` — w takim przypadku dodaj ręcznie wpis do `config/symbol_overrides.json` z właściwym `symbolType`.
+Zapisuje `data/transactions.json` (wszystkie transakcje) i `data/symbols.json` (metadane instrumentów). Symbole delisted/przemianowane (404 z API) trafiają do `data/symbols_missing.json` — w takim przypadku dodaj ręcznie wpis do `data/symbol_overrides.json` z właściwym `symbolType` (wzór: `examples/symbol_overrides.json`).
 
 ### 2. Wygeneruj rozliczenie
 
 ```bash
-python -m pit_exante.cli
+uv run pit-exante
 ```
 
 Opcjonalne flagi:
 - `--year 2024` — tylko konkretny rok
 - `--transactions data/transactions.json` — ścieżka do pliku (default jak wyżej)
 - `--output output` — katalog docelowy (default `output/`)
+- `--symbols`, `--overrides`, `--nbp-cache` — metadane, ręczne `symbolType` i cache kursów NBP; domyślnie `symbols.json`, `symbol_overrides.json` i `nbp_cache.json` obok pliku transakcji
 
 ### 3. Sprawdź wyniki
 
-Raport per rok: `output/pit_YYYY.txt` (sformatowane sekcje PIT-38, załączniki PIT/ZG i PIT-36).
+Raport per rok: `output/pit_YYYY.txt` (sformatowane sekcje PIT-38, załączniki PIT/ZG i PIT-36, pozycje otwarte na 31.12.).
 Zbiorczy CSV: `output/pit_all.csv`.
 
 ## Testy
 
 ```bash
-pytest
+uv run pytest
 ```
 
-Testy w `tests/` (poziom główny) to jednostkowe z mockami i fixturami; regresja na prawdziwych danych autora jest trzymana poza repozytorium.
+Testy działają offline: logika na małych zestawach budowanych w teście, a raport na syntetycznym koncie z `examples/` (`examples/generate.py` buduje dane, `tests/test_examples.py` pilnuje, żeby `examples/output` odpowiadał kodowi). CI uruchamia `ruff check`, `ruff format --check` i `pytest`.
+
+Przed rozliczeniem autor uruchamia dodatkowo regresję na zamrożonej kopii własnych transakcji — trzymaną poza repozytorium, bo zawiera prawdziwe kwoty.
+
+Hook pre-commit `tools/privacy_guard.py` odrzuca pliki i treści commitów z kwotami albo wzorcami z prywatnej, nieśledzonej listy (w każdym zapisie kwoty: `12345.67`, `12 345,67`…) oraz linki do sesji Claude. Instalacja: `pre-commit install`.
 
 ## Architektura
 
 ```
 src/pit_exante/
+├── download.py        # Pobranie transakcji i metadanych z API Exante
 ├── models.py          # Dataclasses: Transaction, FifoLot, TaxEvent, YearReport
 ├── parser.py          # JSON → Transaction (+derivacja waluty z exchange suffix)
 ├── classifier.py      # operationType → TaxCategory
 ├── nbp.py             # API NBP + cache
 ├── symbol_metadata.py # STOCK vs CFD per symbolType (+ manual overrides)
-├── country.py         # derivacja kraju dywidendy z exchange + waluty
+├── country.py         # kraj emitenta: giełda krajowa albo prefiks ISIN; stawki UPO
 ├── fifo.py            # Silnik FIFO z obsługą splitów i corporate actions
 ├── calculator.py      # Orkiestrator: parse → classify → FIFO → aggregate per year
 ├── report.py          # Tekstowy raport per rok + CSV
@@ -115,6 +149,10 @@ src/pit_exante/
 | AUTOCONVERSION | Pomijane (art. 24c nie dotyczy os. fizycznych) | — |
 | FUNDING / WITHDRAWAL | Pomijane | — |
 | SUBACCOUNT TRANSFER | Pomijane (transfer wewnętrzny) | — |
+| BALANCE WRITE-OFF | Pomijane (umorzenie groszowych resztek) | — |
+| inny typ | **zatrzymanie** z prośbą o decyzję (`UnknownOperationTypeError`) | — |
+
+Sprzedaż akcji bez posiadanych papierów (pozycja krótka) nie zatrzymuje kalkulatora — broker ją wykonuje, a podatek powstaje w dniu odkupu — ale raport roku wymienia ją osobno i pokazuje krótkie pozycje otwarte na 31.12.
 
 FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do konta głównego (bo art. 24 ust. 10 ustawy o PIT dotyczy rachunku papierów wartościowych, nie subkonta brokerskiego).
 
@@ -122,8 +160,9 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Zakres geograficzny i walutowy
 
-- **Wspierane giełdy:** NYSE, NASDAQ, ARCA, BATS (USA), TMX (Kanada), SOMX (Szwecja). Inwestycja na innej giełdzie (XETRA, LSE, SWX, EURONEXT, ASX itd.) → fail-fast `UnknownCountryError`.
-- **Wspierane waluty:** lista `BARE_CURRENCIES` w `models.py` i `_VALID_NBP_CURRENCIES` w `nbp.py` — obie trzeba rozszerzyć razem; inna waluta → fail-fast w `nbp.py`.
+- **Kraj papieru:** giełdy NYSE, NASDAQ, ARCA, BATS, AMEX (USA), TMX (Kanada), SOMX (Szwecja) wyznaczają kraj wprost; papier z innej giełdy (XETRA, LSE…) bierze kraj z prefiksu ISIN w metadanych Exante, bo na takich giełdach notowane są np. irlandzkie fundusze. Kraj spoza `_COUNTRY_UPO_RATE` w `country.py` → `UnknownCountryError`.
+- **Spółka zagraniczna na giełdzie amerykańskiej** (np. kanadyjski emitent na NYSE) jest liczona jako USA — wyjątek to dywidenda w CAD, liczona jako Kanada.
+- **Wspierane waluty:** lista `BARE_CURRENCIES` w `models.py` i `_VALID_NBP_CURRENCIES` w `nbp.py` — obie trzeba rozszerzyć razem; inna waluta → fail-fast w `nbp.py`. Waluta, której nie da się ustalić z transakcji ani z giełdy → `UnknownCurrencyError`.
 
 ### Metodologia podatkowa
 
@@ -135,14 +174,14 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 ### Niezaimplementowane scenariusze (fail-fast jeśli wystąpią)
 
 - **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
-- **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — obecnie cicho SKIP. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie. Gdy pojawi się real-data event z innym typem, należy ocenić ekonomiczną zbieżność i albo dodać do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
+- **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
 - **Reverse split z konsekwencją FIFO** — obecna implementacja waży lots ilością (quantity); poprawne traktowanie wymagałoby ważenia kosztem PLN.
 
 ### Inne
 
 - Program zakłada jedną walutę rozliczenia per instrument (derivowaną z exchange suffix lub `asset`). Egzotyczne instrumenty wielowalutowe nie są wspierane.
-- Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `config/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
+- Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `data/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
 - Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Opcje, futures, obligacje, dywidendy z innych krajów nie były weryfikowane.
 - **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Cache jest persistowany na końcu udanego przebiegu kalkulatora.
 

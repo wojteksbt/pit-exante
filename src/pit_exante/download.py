@@ -62,7 +62,7 @@ def download_all_symbol_metadata(headers: dict[str, str], symbol_ids: list[str])
         else:
             found[sid] = meta
             print(f"  OK:  {sid}  symbolType={meta.get('symbolType')}")
-        time.sleep(0.5)  # Exante allows 60 requests/min on the Symbols scope
+        time.sleep(1.0)  # Exante allows 60 requests/min on the Symbols scope
     return found, missing
 
 

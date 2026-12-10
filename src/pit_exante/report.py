@@ -250,7 +250,7 @@ def _render_section_c_w18_compare(
         cost_pos = pos_c["wiersz_1_cost"]
         lines.append("")
         lines.append("      Z czego składa się rozjazd kosztów wobec pre-fillu:")
-        lines.append(f"        · opłaty depozytowe brokera: {_fmt(fee_costs)} PLN. Kalkulator")
+        lines.append(f"        · opłaty depozytowe brokera: {_fmt(fee_costs).strip()} PLN. Kalkulator")
         lines.append("          wlicza je w koszt, broker NIE uznaje ich za koszt — nie ma ich")
         lines.append(f"          we wstępnie wypełnionej poz. {cost_pos}. Rozjazd mniej więcej tej")
         lines.append("          wysokości jest OCZEKIWANY i nie jest sygnałem błędu.")
@@ -425,7 +425,7 @@ def _render_pit38_filling_instructions(
         )
         lines.append("      UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),")
         lines.append(
-            f"             NIE faktyczny podatek u źródła pobrany ({_fmt(report.dividends_tax_paid_pln)} PLN)"
+            f"             NIE faktyczny podatek u źródła pobrany ({_fmt(report.dividends_tax_paid_pln).strip()} PLN)"
         )
         lines.append(
             f"    poz. {pos_to_pay} (Różnica do zapłaty):         {_fmt(report.dividends_tax_to_pay_pln)} PLN"
@@ -440,7 +440,7 @@ def _render_pit38_filling_instructions(
     razem = podatek_papiery + podatek_dyw
     lines.append(f"▌ POZYCJA {pos_total} — PODATEK DO ZAPŁATY")
     lines.append(
-        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({_fmt(podatek_dyw)} zł)"
+        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({_fmt(podatek_dyw).strip()} zł)"
     )
     lines.append(f"    = {_fmt(razem)} PLN")
     lines.append("")
@@ -494,7 +494,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
             lines.append("        deklarujemy DOCHÓD; straty zagranicznej nie wykazujemy → 0,00)")
         elif net == 0:
             lines.append("        (bilans zerowy)")
-        lines.append("     poz. 30 (Podatek za granicą):           0,00 PLN")
+        lines.append(f"     poz. 30 (Podatek za granicą):           {_fmt(Decimal('0'))} PLN")
         lines.append("        (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)")
         lines.append("     poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste")
         lines.append("     poz. 32 (Podatek za granicą od poz. 31):                puste")
@@ -526,7 +526,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         strata_pos = pos_c["razem_strata"]
         if report.year >= _PIT38_W18_FIRST_YEAR:
             fees_pos = pos_c["wiersz_1_cost"]
-            lines.append(f"ℹ Opłaty brokera ({_fmt(fee_costs)} PLN) NIE są wliczone we wstępnie")
+            lines.append(f"ℹ Opłaty brokera ({_fmt(fee_costs).strip()} PLN) NIE są wliczone we wstępnie")
             lines.append(f"  wypełnioną poz. {fees_pos} PIT-38 — broker nie uznaje opłat depozytowych")
             lines.append("  za koszt, więc jego PIT-8C (poz. 36) ich nie zawiera. Wlicza je dopiero")
             lines.append("  kalkulator i to jest główny składnik rozjazdu jego kosztów wobec pre-fillu.")
@@ -534,7 +534,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         else:
             fees_pos = pos_c["wiersz_2_cost"]
             lines.append(
-                f"ℹ Opłaty brokera ({_fmt(fee_costs)} PLN) wliczone w łączną poz. {fees_pos} PIT-38,"
+                f"ℹ Opłaty brokera ({_fmt(fee_costs).strip()} PLN) wliczone w łączną poz. {fees_pos} PIT-38,"
             )
             lines.append("  ale NIE atrybuowane do kraju w kalkulatorze (broker = Cypr formalnie).")
         sum_pitzg = sum(
@@ -551,9 +551,9 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         # Guard is the equality itself, not "profit year": a country zeroed by its own
         # loss, or income the per-kraj breakdown cannot attribute, also breaks it.
         if razem_pl > 0 and not zeroed and sum_pitzg - razem_pl == fee_costs:
-            lines.append(f"  Stąd Σ poz. 29 PIT/ZG ({_fmt(sum_pitzg)} PLN) przewyższa dochód")
+            lines.append(f"  Stąd Σ poz. 29 PIT/ZG ({_fmt(sum_pitzg).strip()} PLN) przewyższa dochód")
             lines.append(
-                f"  z poz. {pos_c['razem_dochod']} PIT-38 ({_fmt(razem_pl)} PLN) dokładnie o tę kwotę."
+                f"  z poz. {pos_c['razem_dochod']} PIT-38 ({_fmt(razem_pl).strip()} PLN) dokładnie o tę kwotę."
             )
         else:
             lines.append(
@@ -582,7 +582,7 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append("")
     lines.append(f"PRZYCHÓD:                                      {_fmt(total)} PLN")
     lines.append(
-        "KOSZTY UZYSKANIA PRZYCHODU:                     0,00 PLN  (brak kosztów po stronie podatnika)"
+        f"KOSZTY UZYSKANIA PRZYCHODU:                    {_fmt(Decimal('0'))} PLN  (brak kosztów po stronie podatnika)"
     )
     lines.append(f"DOCHÓD:                                        {_fmt(total)} PLN")
     lines.append("")
@@ -593,7 +593,7 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append(f"    Złóż PIT-36 za rok {report.year} (wariant aktualny w roku {report.year + 1}).")
     lines.append("    Sekcja D, wiersz 'Inne źródła, w tym emerytury — renty z zagranicy':")
     lines.append(f"      • Przychód:           {_fmt(total)} PLN")
-    lines.append("      • Koszty uzyskania:   0,00 PLN")
+    lines.append(f"      • Koszty uzyskania:   {_fmt(Decimal('0'))} PLN")
     lines.append(f"      • Dochód:             {_fmt(total)} PLN")
     lines.append("    Numer wiersza i pozycje (poz. XX/YY) sprawdź w aktualnym wariancie")
     lines.append(f"    formularza PIT-36 za rok {report.year} na podatki.gov.pl — numeracja")
@@ -601,7 +601,11 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append("    żeby instrukcja nie wprowadzała w błąd po wydaniu nowego wariantu.")
     lines.append("")
     lines.append("▌ KWOTA WOLNA OD PODATKU (skala)")
-    lines.append("    Kwota wolna od podatku (skala podatkowa) wynosi 30 000 PLN łącznie")
+    if report.year >= 2022:
+        lines.append("    Kwota wolna od podatku (skala podatkowa) wynosi 30 000 PLN łącznie")
+    else:
+        lines.append(f"    Kwota wolna za {report.year} była niższa niż 30 000 PLN (obowiązuje od 2022) —")
+        lines.append("    sprawdź ją w objaśnieniach do PIT-36 za ten rok. Liczy się łącznie")
     lines.append("    dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy")
     lines.append("    PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.")
     lines.append(f"    Jeśli {_fmt(total).strip()} PLN to Twoje jedyne dochody na skali →")

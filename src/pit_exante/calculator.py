@@ -983,11 +983,10 @@ def _aggregate_by_year(
             else:
                 c_to_deduct = min(c_paid, c_cap)
 
-            # Allocate country-level deduction to events for display.
-            # If the
-            # base sum < c_to_deduct (mixed-rate edge case), distribute residual
-            # chronologically to rows with WHT > base. Invariant by construction:
-            # Σ deduct_pln == c_to_deduct.
+            # Spread the country's deduction over its dividends for the per-row table:
+            # each row first gets min(WHT, its cap); if that falls short of
+            # c_to_deduct (rows withheld at different rates), the rest goes, oldest
+            # first, to rows whose WHT exceeds their cap. Σ deduct_pln == c_to_deduct.
             if below_upo:
                 for e in sorted_events:
                     e.deduct_pln = e.tax_withheld_pln

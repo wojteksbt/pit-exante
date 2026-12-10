@@ -87,13 +87,13 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
     poz. 45 (Zryczałt. podatek 19%):             38,73 PLN
     poz. 46 (Podatek za granicą do odl.):        30,58 PLN
       UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),
-             NIE faktyczny podatek u źródła pobrany (       30,58 PLN)
+             NIE faktyczny podatek u źródła pobrany (30,58 PLN)
     poz. 47 (Różnica do zapłaty):                 8,15 PLN
       Zaokrąglić DO PEŁNYCH GROSZY w górę
       (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)
 
 ▌ POZYCJA 49 — PODATEK DO ZAPŁATY
-    = poz. 33 (0 zł) + poz. 47 (        8,15 zł)
+    = poz. 33 (0 zł) + poz. 47 (8,15 zł)
     =         8,15 PLN
 
 ▌ SEKCJA L — Załączniki
@@ -118,7 +118,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
      poz. 29 (Dochód art. 30b ust. 5a/5b):          0,00 PLN
         (kraj zakończył rok stratą     3 461,00 PLN — w PIT/ZG
         deklarujemy DOCHÓD; straty zagranicznej nie wykazujemy → 0,00)
-     poz. 30 (Podatek za granicą):           0,00 PLN
+     poz. 30 (Podatek za granicą):                   0,00 PLN
         (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
      poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
      poz. 32 (Podatek za granicą od poz. 31):                puste
