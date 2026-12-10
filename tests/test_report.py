@@ -873,7 +873,7 @@ class TestQuantizeUsesHalfUp:
     """
 
     def test_python_default_quantize_is_half_even(self):
-        # Sanity: nasza obawa była realna — Python default DZIELI od HALF_UP.
+        # Python's default rounding differs from HALF_UP on these values.
         # 2.845 HALF_EVEN → 2.84; HALF_UP → 2.85.
         assert Decimal("2.845").quantize(Decimal("0.01")) == Decimal("2.84")
         from decimal import ROUND_HALF_UP

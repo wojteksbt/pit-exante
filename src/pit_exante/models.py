@@ -172,9 +172,9 @@ class YearReport:
     pit36_inne_zrodla_income_pln: Decimal = Decimal("0")
     pit36_inne_zrodla_events: list[TaxEvent] = field(default_factory=list)
     dividends_income_pln: Decimal = Decimal("0")
-    dividends_tax_paid_pln: Decimal = Decimal("0")  # WHT zapłacony za granicą (informacyjnie)
+    dividends_tax_paid_pln: Decimal = Decimal("0")  # withholding paid abroad, for information
     dividends_tax_due_pln: Decimal = Decimal("0")
-    dividends_tax_to_deduct_pln: Decimal = Decimal("0")  # po limicie UPO per-country
+    dividends_tax_to_deduct_pln: Decimal = Decimal("0")  # after the treaty cap, per country
     dividends_tax_to_pay_pln: Decimal = Decimal("0")
     dividend_events: list[DividendEvent] = field(default_factory=list)
     dividends_by_country: dict[str, CountryDividend] = field(default_factory=dict)

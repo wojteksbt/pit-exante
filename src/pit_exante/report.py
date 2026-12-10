@@ -920,14 +920,17 @@ def generate_csv(
     Path(output_path).write_text(output.getvalue(), encoding="utf-8")
 
 
-def write_reports(reports: list[YearReport], output_dir: str | Path) -> list[Path]:
+def write_reports(
+    reports: list[YearReport], output_dir: str | Path, all_reports: list[YearReport] | None = None
+) -> list[Path]:
+    """Write one text report per year in `reports`; notes that look at other years see `all_reports`."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
 
     for report in reports:
-        text = generate_year_report(report, all_reports=reports)
+        text = generate_year_report(report, all_reports=all_reports or reports)
         text += generate_positions_report(report)
 
         path = output_dir / f"pit_{report.year}.txt"

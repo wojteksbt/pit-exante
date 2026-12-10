@@ -300,20 +300,68 @@ def _handle_trade(
         )
 
 
+def _is_share_leg(t: Transaction) -> bool:
+    return t.asset == t.symbol_id or bool(t.symbol_id and t.asset.startswith(t.symbol_id.split(".")[0]))
+
+
+_CASH_PAIRING_DAYS = 7
+
+
+def _corporate_action_events(transactions: list[Transaction]) -> dict[str, list[Transaction]]:
+    """Rows of one corporate action, keyed by each row's uuid.
+
+    An event is the share legs of one symbol on one day; a cash row joins the only event of its
+    symbol up to a week earlier, since the broker pays the fraction a day or more after the swap.
+    """
+    by_symbol: dict[str, list[Transaction]] = defaultdict(list)
+    for t in transactions:
+        if t.operation_type == "CORPORATE ACTION" and t.symbol_id:
+            by_symbol[t.symbol_id].append(t)
+
+    events: dict[str, list[Transaction]] = {}
+    for symbol, rows in by_symbol.items():
+        share_days: dict[date, list[Transaction]] = defaultdict(list)
+        cash_rows = []
+        for r in rows:
+            if _is_share_leg(r):
+                share_days[_effective_date(r)].append(r)
+            else:
+                cash_rows.append(r)
+        for day, legs in share_days.items():
+            if sum(r.sum < 0 for r in legs) > 1 or sum(r.sum > 0 for r in legs) > 1:
+                raise ValueError(
+                    f"Corporate actions on {symbol} ({day.isoformat()}): more than one removal or addition "
+                    f"of shares on one day, so they cannot be paired."
+                )
+        for c in cash_rows:
+            day = _effective_date(c)
+            near = [d for d in share_days if 0 <= (day - d).days <= _CASH_PAIRING_DAYS]
+            if len(near) != 1 or any(not _is_share_leg(r) for r in share_days[near[0]]):
+                raise ValueError(
+                    f"Corporate action cash {c.sum} {c.asset} on {symbol} ({day.isoformat()}) cannot be paired "
+                    f"with one share event of the {_CASH_PAIRING_DAYS} days before it."
+                )
+            share_days[near[0]].append(c)
+        for legs in share_days.values():
+            for r in legs:
+                events[r.uuid] = legs
+    return events
+
+
 def _handle_corporate_action(
     t: Transaction,
-    ca_txns_by_symbol: dict[str, list[Transaction]],
+    ca_events: dict[str, list[Transaction]],
     fifo: FifoEngine,
     tax_events: list[TaxEvent],
     processed_uuids: set[str],
 ) -> None:
-    """Apply a reverse split or merger: old shares removed, new ones added, the fraction paid in cash.
+    """Apply a reverse split: old shares removed, new ones added, the fraction paid in cash.
 
     The cash leg uses the NBP rate of its own payout date, as the tax service's statement does (ADR-0005).
     """
     assert t.symbol_id is not None
 
-    ca_txns = ca_txns_by_symbol.get(t.symbol_id, [t])
+    ca_txns = ca_events[t.uuid]
     for ct in ca_txns:
         processed_uuids.add(ct.uuid)
 
@@ -321,7 +369,7 @@ def _handle_corporate_action(
     addition = None
     fractional_cash = None
     for ct in ca_txns:
-        if ct.asset == ct.symbol_id or (ct.symbol_id and ct.asset.startswith(ct.symbol_id.split(".")[0])):
+        if _is_share_leg(ct):
             if ct.sum < 0:
                 removal = ct
             elif ct.sum > 0 and ct.transaction_price is not None:
@@ -360,6 +408,25 @@ def _handle_corporate_action(
     tax_events.extend(events)
 
 
+def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]) -> date:
+    """Date a tax recalculation is reported under; one that corrects another tax year needs a recorded year (ADR-0013)."""
+    m = re.match(r"TY(\d{4})\b", t.comment or "")
+    if not m or int(m.group(1)) == tx_date.year:
+        return tx_date
+    corrected = int(m.group(1))
+    chosen = tax_years.get(t.uuid)
+    if chosen == tx_date.year:
+        return tx_date
+    if chosen == corrected:
+        return date(corrected, 12, 31)
+    raise ValueError(
+        f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) corrects tax year "
+        f"{corrected}: {t.comment!r}. It belongs either to {corrected}, which means correcting that return, or to "
+        f"{tx_date.year}, the year it was booked (ADR-0013). Write the chosen year under its uuid in tax_years.json "
+        f"next to the transactions file."
+    )
+
+
 def _handle_tax_withheld(
     t: Transaction,
     dividend_events: list[DividendEvent],
@@ -369,6 +436,7 @@ def _handle_tax_withheld(
     tax_to_dividend_map: dict[str, DividendEvent],
     unlinked_tax_entries: list[Transaction],
     country_of: Callable[[str, str | None], str],
+    tax_years: dict[str, int],
 ) -> None:
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
@@ -413,7 +481,7 @@ def _handle_tax_withheld(
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
         div_event = DividendEvent(
-            date=tx_date,
+            date=_recalculation_date(t, tx_date, tax_years),
             symbol="US_TAX_RECALC",
             account_id=t.account_id,
             gross_amount=Decimal("0"),
@@ -434,7 +502,7 @@ def _handle_tax_withheld(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
         div_event = DividendEvent(
-            date=tx_date,
+            date=_recalculation_date(t, tx_date, tax_years),
             symbol="US_TAX_RECALC",
             account_id=t.account_id,
             gross_amount=Decimal("0"),
@@ -616,6 +684,7 @@ def calculate(
     *,
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
+    tax_years_path: Path | None = None,
 ) -> tuple[list[YearReport], dict]:
     """Compute per-year PIT reports from an Exante transactions export.
 
@@ -624,6 +693,8 @@ def calculate(
     transactions = parse_transactions(transactions_path)
     orders = _Orders.index(transactions)
     symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
+    tax_years_path = tax_years_path or Path(transactions_path).parent / "tax_years.json"
+    tax_years: dict[str, int] = json.loads(tax_years_path.read_text()) if tax_years_path.exists() else {}
     isin_by_symbol = {sid: (meta.get("identifiers") or {}).get("ISIN") for sid, meta in symbols.items()}
 
     def country_of(symbol: str, currency: str | None) -> str:
@@ -641,22 +712,14 @@ def calculate(
     unlinked_tax_entries: list[Transaction] = []
     tax_to_dividend_map: dict[str, DividendEvent] = {}
 
-    corporate_actions: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
     stock_splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
 
     for t in transactions:
-        if t.operation_type == "CORPORATE ACTION" and t.symbol_id:
-            key = (t.symbol_id, t.value_date.isoformat() if t.value_date else "")
-            corporate_actions[key].append(t)
-        elif t.operation_type == "STOCK SPLIT" and t.symbol_id:
+        if t.operation_type == "STOCK SPLIT" and t.symbol_id:
             key = (t.symbol_id, t.value_date.isoformat() if t.value_date else "")
             stock_splits[key].append(t)
 
-    # Index CA groups by symbol — used to gather cross-date fractional-cash
-    # entries (removal on D, fractional payout on D+1).
-    ca_txns_by_symbol: dict[str, list[Transaction]] = defaultdict(list)
-    for (sym, _date_str), txns in corporate_actions.items():
-        ca_txns_by_symbol[sym].extend(txns)
+    ca_events = _corporate_action_events(transactions)
 
     processed_uuids: set[str] = set()
     current_year = _timestamp_date(transactions[0]).year if transactions else None
@@ -722,6 +785,7 @@ def calculate(
                     tax_to_dividend_map,
                     unlinked_tax_entries,
                     country_of,
+                    tax_years,
                 )
 
             case TaxCategory.SPLIT:
@@ -744,7 +808,7 @@ def calculate(
                 )
 
             case TaxCategory.CORPORATE_ACTION:
-                _handle_corporate_action(t, ca_txns_by_symbol, fifo, tax_events, processed_uuids)
+                _handle_corporate_action(t, ca_events, fifo, tax_events, processed_uuids)
 
             case TaxCategory.ROLLOVER_COST | TaxCategory.ROLLOVER_INCOME:
                 tax_events.append(_rollover_event(t, category))

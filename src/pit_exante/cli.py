@@ -27,6 +27,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Manual symbolType overrides JSON (default: symbol_overrides.json next to the transactions file)",
     )
     parser.add_argument(
+        "--tax-years",
+        help="Tax year chosen for tax corrections of another year, by uuid (default: tax_years.json next to the transactions file)",
+    )
+    parser.add_argument(
         "--nbp-cache",
         help="NBP rate cache, read and updated (default: nbp_cache.json next to the transactions file)",
     )
@@ -59,6 +63,7 @@ def main(argv: list[str] | None = None) -> None:
         transactions_path,
         symbols_path=Path(args.symbols) if args.symbols else None,
         overrides_path=Path(args.overrides) if args.overrides else None,
+        tax_years_path=Path(args.tax_years) if args.tax_years else None,
     )
 
     all_reports = reports
@@ -83,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
                 f"    WARNING: stock short sale {short.symbol} {short.quantity} on {short.date} (see report)"
             )
 
-    written = write_reports(reports, args.output)
+    written = write_reports(reports, args.output, all_reports=all_reports)
     print(f"\nWritten {len(written)} files to {args.output}/:")
     for p in written:
         print(f"  {p}")

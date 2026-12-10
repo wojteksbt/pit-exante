@@ -1,7 +1,7 @@
 """Fail-fast guards for tax anomalies (ADR-0002): over-refund, unknown country, cross-year refund, CFD dividend, unknown instrument."""
 
 import json
-from datetime import UTC
+from datetime import UTC, date
 from decimal import Decimal
 from pathlib import Path
 
@@ -624,3 +624,134 @@ class TestRowsTheCalculatorCannotPlaceStop:
         path = _write_run(tmp_path, txns)
         with pytest.raises(UnknownCurrencyError, match="ODD.XYZ"):
             calculator.calculate(path)
+
+
+DAY_MS = 24 * 3600 * 1000
+
+
+def _ca(uuid, id, ts, value_date, asset, amount, price=None):
+    return _txn(
+        uuid=uuid,
+        id=id,
+        timestamp=ts,
+        valueDate=value_date,
+        symbolId="SPLIT.NYSE",
+        operationType="CORPORATE ACTION",
+        sum=amount,
+        asset=asset,
+        transactionPrice=price,
+    )
+
+
+class TestCorporateActionPairing:
+    def _bought(self, shares):
+        return [
+            _txn(
+                uuid="b",
+                id=1,
+                symbolId="SPLIT.NYSE",
+                operationType="TRADE",
+                sum=shares,
+                transactionPrice="10.00",
+                asset="SPLIT.NYSE",
+                orderId="o1",
+            ),
+            _txn(
+                uuid="bc",
+                id=2,
+                symbolId="SPLIT.NYSE",
+                operationType="TRADE",
+                sum="-1010.0",
+                asset="USD",
+                orderId="o1",
+            ),
+        ]
+
+    def test_two_reverse_splits_of_one_stock_each_pay_their_fraction(self, tmp_path, stable_nbp_rate):
+        first = TS_2024_01_15 + 100 * DAY_MS
+        second = TS_2025_02_03 + 10 * DAY_MS
+        txns = self._bought("101.0") + [
+            _ca("r1-out", 3, first, "2024-04-24", "SPLIT.NYSE", "-101.0"),
+            _ca("r1-in", 4, first, "2024-04-24", "SPLIT.NYSE", "50.0", price="20.00"),
+            _ca("r1-cash", 5, first + DAY_MS, "2024-04-25", "USD", "11.0"),
+            _ca("r2-out", 6, second, "2025-02-13", "SPLIT.NYSE", "-50.0"),
+            _ca("r2-in", 7, second, "2025-02-13", "SPLIT.NYSE", "16.0", price="60.00"),
+            _ca("r2-cash", 8, second + DAY_MS, "2025-02-14", "USD", "13.0"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        reports, positions = calculator.calculate(path)
+
+        cash_by_year = {
+            r.year: [e.income_pln for e in r.pit38_events if e.event_type == "fractional_cash"]
+            for r in reports
+        }
+        assert cash_by_year[2024] == [Decimal("44.00")]
+        assert cash_by_year[2025] == [Decimal("52.00")]
+        assert sum(lot.quantity for lot in positions[("TEST0001", "SPLIT.NYSE")]) == Decimal("16")
+
+    def test_cash_between_two_share_events_of_one_week_stops(self, tmp_path, stable_nbp_rate):
+        start = TS_2024_01_15 + 100 * DAY_MS
+        txns = self._bought("101.0") + [
+            _ca("a-out", 3, start, "2024-04-24", "SPLIT.NYSE", "-101.0"),
+            _ca("a-in", 4, start, "2024-04-24", "SPLIT.NYSE", "50.0", price="20.00"),
+            _ca("b-out", 5, start + 2 * DAY_MS, "2024-04-26", "SPLIT.NYSE", "-50.0"),
+            _ca("b-in", 6, start + 2 * DAY_MS, "2024-04-26", "SPLIT.NYSE", "25.0", price="40.00"),
+            _ca("cash", 7, start + 3 * DAY_MS, "2024-04-27", "USD", "11.0"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="cannot be paired"):
+            calculator.calculate(path)
+
+    def test_two_removals_of_shares_on_one_day_stop(self, tmp_path, stable_nbp_rate):
+        day = TS_2024_01_15 + 100 * DAY_MS
+        txns = self._bought("101.0") + [
+            _ca("x-out", 3, day, "2024-04-24", "SPLIT.NYSE", "-51.0"),
+            _ca("y-out", 4, day, "2024-04-24", "SPLIT.NYSE", "-50.0"),
+            _ca("x-in", 5, day, "2024-04-24", "SPLIT.NYSE", "50.0", price="20.00"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="cannot be paired"):
+            calculator.calculate(path)
+
+
+TS_2024_03_07 = 1709812800000  # 2024-03-07 12:00 UTC
+
+
+class TestRecalculationOfAnotherTaxYear:
+    def _run(self, tmp_path, comment="TY2023 US TAX recalculation", tax_years=None):
+        txns = [
+            _txn(
+                uuid="recalc",
+                timestamp=TS_2024_03_07,
+                valueDate="2024-03-07",
+                operationType="US TAX",
+                sum="2.50",
+                asset="USD",
+                comment=comment,
+            )
+        ]
+        path = _write_run(tmp_path, txns)
+        if tax_years is not None:
+            (path.parent / "tax_years.json").write_text(json.dumps(tax_years))
+        reports, _ = calculator.calculate(path)
+        return {r.year: [(e.date, e.tax_withheld) for e in r.dividend_events] for r in reports}
+
+    def test_without_a_recorded_year_it_stops(self, tmp_path, stable_nbp_rate):
+        with pytest.raises(ValueError, match="corrects tax year 2023"):
+            self._run(tmp_path)
+
+    def test_recorded_booking_year_keeps_it_where_it_was_booked(self, tmp_path, stable_nbp_rate):
+        events = self._run(tmp_path, tax_years={"recalc": 2024})
+        assert events == {2024: [(date(2024, 3, 7), Decimal("-2.50"))]}
+
+    def test_recorded_corrected_year_moves_it_to_that_year(self, tmp_path, stable_nbp_rate):
+        events = self._run(tmp_path, tax_years={"recalc": 2023})
+        assert events == {2023: [(date(2023, 12, 31), Decimal("-2.50"))]}
+
+    def test_a_year_that_is_neither_stops(self, tmp_path, stable_nbp_rate):
+        with pytest.raises(ValueError, match="corrects tax year 2023"):
+            self._run(tmp_path, tax_years={"recalc": 2022})
+
+    def test_recalculation_of_the_booking_year_needs_no_decision(self, tmp_path, stable_nbp_rate):
+        events = self._run(tmp_path, comment="TY2024 US TAX recalculation")
+        assert events == {2024: [(date(2024, 3, 7), Decimal("-2.50"))]}
