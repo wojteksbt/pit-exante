@@ -1,14 +1,6 @@
-# Pre-commit hooks — safety net for public repo.
-# Catches accidental commits of personal data and credentials.
-# Install (both stages): `pre-commit install --hook-type pre-commit --hook-type commit-msg`
-#
-# Patterns are generic so the hook config itself reveals no secrets:
-# - gitleaks catches API keys, tokens, UUIDs matching secret patterns
-# - Exante account IDs match ACC\d{4}; block any reintroduction in tracked code AND commit messages
-# - Personal tax amounts: the list below is loaded from .personal-amounts (gitignored)
-#   via grep --file=; missing file = pattern check is a no-op
-
+# pre-commit install   (installs both the pre-commit and commit-msg stages)
 default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
 
 repos:
   - repo: https://github.com/gitleaks/gitleaks
@@ -16,37 +8,34 @@ repos:
     hooks:
       - id: gitleaks
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.6.9
-    hooks:
-      - id: ruff
-        args: [--fix]
-      - id: ruff-format
-
   - repo: local
     hooks:
-      - id: no-exante-account-id
-        name: Block any real Exante account ID pattern (ACC####) in tracked files
-        entry: 'ACC[0-9]{4}'
-        language: pygrep
-        exclude: '^(docs/internal/|docs/legal/|tests/personal/|data/|output/|\.env$|\.pre-commit-config\.yaml)'
-
-      - id: no-broker-uuid
-        name: Block UUID v4 patterns (likely Exante transaction UUIDs) in tracked docs and code
-        entry: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-        language: pygrep
-        # Exclude: gitignored personal dirs + test fixtures (synthetic UUIDs OK) +
-        # config files (gitleaks may have UUID patterns) + setuptools lock.
-        exclude: '^(docs/internal/|docs/legal/|tests/personal/|tests/test_|data/|output/|\.env$|\.pre-commit-config\.yaml|uv\.lock$)'
-
-      - id: no-personal-amounts
-        name: Block amounts listed in .personal-amounts (if present)
-        entry: bash -c 'if [ -f .personal-amounts ]; then ! grep -HnF -f .personal-amounts "$@" || exit 1; fi' --
+      - id: ruff
+        name: ruff check
+        entry: uv run --frozen ruff check --fix
         language: system
-        exclude: '^(docs/internal/|tests/personal/|data/|output/|\.personal-amounts$)'
+        types: [python]
 
-      - id: no-exante-account-id-in-commit-msg
-        name: Block ACC#### pattern in commit messages
-        entry: bash -c '! grep -qE "ACC[0-9]{4}" "$1"' --
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types: [python]
+
+      - id: privacy-guard
+        name: Personal amounts and patterns (private list), Claude session links
+        entry: python3 tools/privacy_guard.py
+        language: system
+        exclude: '^uv\.lock$'
+
+      - id: privacy-guard-commit-msg
+        name: Same check on the commit message
+        entry: python3 tools/privacy_guard.py --commit-msg
         language: system
         stages: [commit-msg]
+
+      - id: no-broker-uuid
+        name: Exante transaction UUIDs outside the synthetic test data
+        entry: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+        language: pygrep
+        exclude: '^(tests/|examples/|uv\.lock$)'
