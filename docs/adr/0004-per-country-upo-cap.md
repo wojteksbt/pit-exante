@@ -1,6 +1,6 @@
 # ADR-0004: Per-country UPO cap z tolerance 0.1pp
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0011
 **Date:** 2026-04-26
 
 ## Context
