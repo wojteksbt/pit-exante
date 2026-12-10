@@ -19,8 +19,7 @@ trzech decyzji:
    to jest "WHT pobrany na poziomie UPO" czy "WHT > UPO, cap apply'uje"?
 3. **Stawki UPO dla nieznanych krajów** — fallback?
 
-Dla (1) NSA II FSK 1171/22 (28.02.2023) interpretuje per-country.
-Dla (2) ustawa milczy. Dla (3) fallback brak.
+Dla (1) i (2) ustawa milczy. Dla (3) fallback brak.
 
 ## Decision
 
@@ -38,11 +37,13 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 - US: 15% (UPO PL-USA art. 11, Dz.U. 1976 nr 31 poz. 178)
 - CA: 15% (UPO PL-Kanada art. 10, Dz.U. 2013 poz. 1371)
 - SE: 15% (UPO PL-Szwecja art. 10)
+- IE: 15% (UPO PL-Irlandia art. 10)
+- DE: 15% (UPO PL-Niemcy art. 10)
 
 ## Considered alternatives
 
 - **Per-event cap** — każda dywidenda osobno. Odrzucone: niezgodne z
-  NSA II FSK 1171/22 i PitFx convention.
+  PitFx convention.
 - **Aggregate cap** — suma WHT limitowana do 19% × suma wszystkich
   dochodów. Odrzucone: zbyt liberalny, nie matches PitFx.
 - **Tolerance 0.0pp** — strict 15% boundary. Odrzucone: quantize artifacts
@@ -55,7 +56,6 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 
 ## Empirical evidence
 
-- **NSA II FSK 1171/22 (28.02.2023)** — interpretacja per-country
 - **Rozliczenia PitFx** — per-country breakdown w sekcjach G
 - **Porównanie z PitFx na danych autora:** w jednym roku różnica 1 grosza
   w kwocie do odliczenia (zaokrąglenie), w pozostałych żadnej; zero po
@@ -65,7 +65,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 
 - Implementacja cap w `_aggregate_by_year` (calculator.py)
 - Per-country `CountryDividend` dataclass w `models.py` z `tax_paid_pln`,
-  `tax_due_pln`, `tax_to_deduct_pln`, `effective_wht_rate`
+  `tax_due_pln`, `tax_to_deduct_pln`
 - Report `dividends_by_country` w PIT-38 sekcji G — per-country breakdown
 - Gdy w przyszłości pojawią się inwestycje w EU/UK/CH, trzeba będzie
   rozszerzyć `_COUNTRY_UPO_RATE` (i `_EXCHANGE_COUNTRY` w `country.py`).

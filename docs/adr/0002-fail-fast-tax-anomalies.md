@@ -39,8 +39,8 @@ Każdy `ValueError` zawiera:
 
 ## Considered alternatives
 
-- **logger.warning + continue** — status quo dla CFD-dyw (linia 730)
-  i unknown-instrument (727-728). Odrzucone: warningi w stderr są
+- **logger.warning + continue** — status quo dla CFD-dyw
+  i unknown-instrument. Odrzucone: warningi w stderr są
   niewidoczne dla użytkownika składającego PIT przez UI.
 - **Manual verification raport** — kalkulator generuje listę "issues to
   review" zamiast zatrzymywać się. Odrzucone: dodatkowy etap procesu,

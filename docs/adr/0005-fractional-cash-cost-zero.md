@@ -11,23 +11,20 @@ do utrzymania ułamkową ilość akcji. Przykład: reverse split 1 for 3 —
 
 Pytanie: jak rozliczyć ten cash?
 
-1. **Cost=0** — całość fractional cash to przychód PIT-38 (sekcja C
-   wiersz 1), 0 kosztu
+1. **Cost=0** — cały koszt nabycia zostaje przy nowych akcjach, a
+   fractional cash to przychód PIT-38 z kosztem 0
 2. **Proportional cost** — koszt nabycia z FIFO podzielony na
    "zachowane akcje" + "fractional cash" według proporcji 0.33/100,
    zatem fractional cash ma proportional cost basis
-3. **Allocate to retained shares** — fractional cash jest "phantom",
-   cały koszt zostaje przy nowych akcjach, fractional cash to czysty
-   profit z 0 cost
 
 (2) jest najbardziej "literalny" art. 30b — koszt to to co
-zapłacono za to co teraz sprzedajemy. (1) i (3) są praktyczne ale
-mniej rigorous.
+zapłacono za to co teraz sprzedajemy. (1) jest praktyczne ale
+mniej rigorous: koszt ułamka trafia do kosztu nowych akcji i wraca
+przy ich sprzedaży.
 
 ## Decision
 
-**Cost=0** dla fractional cash. Zaimplementowane w `fifo.apply_reverse_split`
-(linia ~287-302):
+**Cost=0** dla fractional cash. Zaimplementowane w `fifo.apply_reverse_split`:
 
 ```python
 if fractional_cash and fractional_cash > 0:
@@ -45,9 +42,6 @@ if fractional_cash and fractional_cash > 0:
 - **Proportional cost** — pure literal art. 30b. Odrzucone:
   niezgodne z rozliczeniem PitFx, które księguje
   fractional cash z cost=0.
-- **Allocate to retained shares** — efektywnie cost basis adjustment
-  na nowych akcjach. Odrzucone: skomplikowane bookeeping w FIFO,
-  i niezgodne z PitFx.
 - **Skip fractional cash** — nie rozliczać. Odrzucone: to jest
   realny przychód PIT-38, nie można pominąć.
 
@@ -60,9 +54,9 @@ if fractional_cash and fractional_cash > 0:
 
 ## Consequences
 
-- Komentarz w `fifo.py:287` referuje rozliczenie PitFx jako empirical
+- Komentarz w `fifo.apply_reverse_split` referuje rozliczenie PitFx jako empirical
   anchor
-- Test `tests/test_fifo.py::TestApplyReverseSplit` covers fractional
+- Test `tests/test_fifo.py::TestReverseSplit` covers fractional
   cash scenario
 - Dla future reverse splits gdzie cost basis matters,
   ten ADR będzie potencjalnie superseded

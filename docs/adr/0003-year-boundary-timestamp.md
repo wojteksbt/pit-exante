@@ -1,4 +1,4 @@
-# ADR-0003: Year boundary — timestamp dla DIV/TAX, exec_date/value_date dla SELL/BUY
+# ADR-0003: Year boundary — timestamp dla DIV/TAX, data wykonania dla SELL/BUY
 
 **Status:** Accepted
 **Date:** 2026-04-26
@@ -25,8 +25,9 @@ postawienia do dyspozycji (timestamp).
 Status quo (już zaimplementowane przed ADR):
 
 - **DIVIDEND, TAX, US TAX** → `_timestamp_date(t)` (timestamp w strefie polskiej CET)
-- **TRADE (sell, buy)** → `value_date` (valueDate, T+2 settlement)
-- **COMMISSION** → `value_date` (T+0 execution date) jako proxy dla execution
+- **TRADE (sell, buy)** → data wykonania zlecenia, czyli valueDate wiersza
+  COMMISSION tego zlecenia (T+0); zlecenie bez prowizji → valueDate
+  transakcji (T+2)
 - **STOCK SPLIT, CORPORATE ACTION** → `_effective_date()` (valueDate jeśli set,
   inaczej timestamp)
 
@@ -40,9 +41,9 @@ inherytowanym z parsera.
   końca grudnia i valueDate z początku stycznia została w rozliczeniu
   PitFx zaksięgowana w roku timestampu. Switching to valueDate
   spowodowałby niezgodność z PitFx.
-- **Wszystko timestamp** — execution date dla wszystkiego.
-  Odrzucone: dla TRADE klasyczna konwencja "data transakcji" w PIT
-  to settlement date, i PitFx tak liczy.
+- **Wszystko timestamp** — data zapisu dla wszystkiego. Dla TRADE daje
+  zwykle ten sam dzień, ale to czas zapisu w systemie; dzień wykonania
+  Exante podaje jawnie (valueDate wiersza prowizji) i ten został wybrany.
 - **Per-transaction-type configuration** — pozwolić użytkownikowi
   konfigurować. Over-engineering.
 
@@ -53,7 +54,7 @@ inherytowanym z parsera.
   timestampu. Test empiryczny — przełączyliśmy do valueDate i nasz wynik
   rozjechał się z PitFx o tę dywidendę (przeszła do następnego roku).
 - **Rozliczenia PitFx** — wszystkie inwoke timestamp dla DIV/TAX
-  i valueDate dla TRADE. Nasza implementacja matches wszystkie porównane lata.
+  i dzień wykonania dla TRADE. Nasza implementacja matches wszystkie porównane lata.
 
 ## Consequences
 

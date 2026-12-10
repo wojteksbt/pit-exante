@@ -46,9 +46,9 @@ Implementacja:
 
 ## Empirical evidence
 
-- **1 rzeczywisty REIMBURSEMENT** w danych testowych (USD denominacja, brak `symbolId`/`comment`/`parentUuid` w payload — minimalny shape).
+- **1 rzeczywisty REIMBURSEMENT** w danych autora (USD denominacja, brak `symbolId`/`comment`/`parentUuid` w payload — minimalny shape).
 - **Kontekst typowego case'u:** duplikat zlecenia SELL na rachunku non-margin → wygenerowanie nielegalnej krótkiej pozycji → buy-to-close po wyższej cenie generuje stratę PIT-38 → po skardze klienta broker wypłaca REIMBURSEMENT cofający ekonomicznie wynik błędu. Ten kontekst jest reprezentatywny dla case'u, dla którego ta reguła powstała.
-- **Linia KIS dla Linii A (świadczenia peryferyjne, art. 20):** 0114-KDIP3-1.4011.373.2024.1.MG, 0114-KDIP3-1.4011.68.2025.1.AK.
+- **Linia KIS dla Linii B (świadczenia peryferyjne, art. 20):** 0114-KDIP3-1.4011.373.2024.1.MG, 0114-KDIP3-1.4011.68.2025.1.AK.
 - **Linia KIS + NSA dla Linii E (neutralność, art. 405 k.c. bezpodstawne wzbogacenie):** 0113-KDIPT2-2.4011.427.2025.3.ACZ, 0114-KDIP3-1.4011.237.2022.2, 0112-KDIL2-1.4011.281.2025.1.KF.
 - **Praktyka rynkowa:** Saxo Bank Polska księguje analogiczne zwroty w PIT-36 inne źródła. Biura podatkowe (mainstream) idą tą samą drogą.
 
