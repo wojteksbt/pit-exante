@@ -614,6 +614,26 @@ class TestRowsTheCalculatorCannotPlaceStop:
         with pytest.raises(ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend"):
             calculator.calculate(path)
 
+    def test_tax_row_of_a_paper_with_no_dividend_within_a_minute_stops(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="tax3",
+                id=2,
+                timestamp=TS_2024_01_15 + 24 * 3600 * 1000,
+                valueDate="2024-01-16",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-15.0",
+                asset="USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="tax3.*matches no dividend of AAPL.NASDAQ"):
+            calculator.calculate(path)
+
     def test_tax_row_without_a_settlement_currency_stops(self, tmp_path, monkeypatch):
         def rate_needing_a_currency(currency, transaction_date):
             assert currency is not None, "get_rate called without a currency"

@@ -34,10 +34,8 @@ from .nbp import get_rate, save_cache_if_dirty
 from .parser import is_instrument_trade, parse_transactions
 from .symbol_metadata import classify as classify_kind
 
-# Placeholder symbols used internally for tax-only events that have no
-# associated instrument (US TAX recalculation, unmatched standalone TAX
-# entries). These are exempt from the kind-classification fail-fast.
-_SYNTHETIC_DIVIDEND_SYMBOLS = frozenset({"US_TAX_RECALC", "TAX_UNLINKED"})
+# Stands in for the paper of a US tax recalculation booked without a dividend; not an instrument.
+_US_TAX_RECALC = "US_TAX_RECALC"
 
 
 def _load_kind_lookup(
@@ -482,7 +480,7 @@ def _handle_tax_withheld(
     if not symbol:
         div_event = DividendEvent(
             date=_recalculation_date(t, tx_date, tax_years),
-            symbol="US_TAX_RECALC",
+            symbol=_US_TAX_RECALC,
             account_id=t.account_id,
             gross_amount=Decimal("0"),
             gross_amount_pln=Decimal("0"),
@@ -503,7 +501,7 @@ def _handle_tax_withheld(
             )
         div_event = DividendEvent(
             date=_recalculation_date(t, tx_date, tax_years),
-            symbol="US_TAX_RECALC",
+            symbol=_US_TAX_RECALC,
             account_id=t.account_id,
             gross_amount=Decimal("0"),
             gross_amount_pln=Decimal("0"),
@@ -868,7 +866,7 @@ def calculate(
     if current_year is not None:
         year_end[current_year] = fifo.snapshot()
 
-    # Deferred TAX matching: retry unlinked entries now that all dividends exist
+    # A tax row can be booked a moment before its dividend; retry now that all dividends exist.
     for t in unlinked_tax_entries:
         tx_date = _timestamp_date(t)
         currency = _require_currency(t)
@@ -876,21 +874,11 @@ def calculate(
         nbp_rate = get_rate(currency, tx_date)
         tax_pln = to_pln(tax_amount, nbp_rate)
         if not _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol):
-            symbol = t.symbol_id or "TAX_UNLINKED"
-            div_event = DividendEvent(
-                date=tx_date,
-                symbol=symbol,
-                account_id=t.account_id,
-                gross_amount=Decimal("0"),
-                gross_amount_pln=Decimal("0"),
-                tax_withheld=tax_amount,
-                tax_withheld_pln=tax_pln,
-                currency=currency,
-                nbp_rate=nbp_rate,
-                comment=t.comment or f"Unlinked TAX for {symbol}",
-                country=country_of(symbol, currency),
+            raise ValueError(
+                f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
+                f"so there is no dividend to deduct it from."
             )
-            dividend_events.append(div_event)
 
     save_cache_if_dirty()
 
@@ -900,7 +888,7 @@ def calculate(
     # A CFD paying a dividend, or a dividend on an unknown instrument or from
     # an unknown country, needs a manual decision; skipping it would file a wrong PIT.
     for div in dividend_events:
-        if div.symbol in _SYNTHETIC_DIVIDEND_SYMBOLS:
+        if div.symbol == _US_TAX_RECALC:
             continue
         try:
             kind = classify_kind(div.symbol, symbols, overrides)
