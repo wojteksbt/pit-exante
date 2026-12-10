@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections import defaultdict
 from collections.abc import Callable
@@ -34,8 +33,6 @@ from .models import (
 from .nbp import get_rate, save_cache_if_dirty
 from .parser import is_instrument_trade, parse_transactions
 from .symbol_metadata import classify as classify_kind
-
-logger = logging.getLogger(__name__)
 
 # Placeholder symbols used internally for tax-only events that have no
 # associated instrument (US TAX recalculation, unmatched standalone TAX
@@ -105,7 +102,7 @@ _TZ_POLAND = ZoneInfo("Europe/Warsaw")
 def _timestamp_date(t: Transaction) -> date:
     """Polish calendar date of the booking timestamp — the date dividends and their tax are dated by.
 
-    The broker's own tax statements date them this way, not by valueDate
+    The tax service's statements date them this way, not by valueDate
     (the payment date); see ADR-0003.
     """
     return datetime.fromtimestamp(t.timestamp / 1000, tz=_TZ_POLAND).date()
@@ -312,7 +309,7 @@ def _handle_corporate_action(
 ) -> None:
     """Apply a reverse split or merger: old shares removed, new ones added, the fraction paid in cash.
 
-    The cash leg uses the NBP rate of its own payout date, as the broker's tax statement does.
+    The cash leg uses the NBP rate of its own payout date, as the tax service's statement does (ADR-0005).
     """
     assert t.symbol_id is not None
 
@@ -333,7 +330,11 @@ def _handle_corporate_action(
             fractional_cash = ct
 
     if not (removal and addition):
-        return
+        legs = ", ".join(f"{ct.asset} {ct.sum}" for ct in ca_txns)
+        raise ValueError(
+            f"Corporate action on {t.symbol_id} ({_effective_date(t).isoformat()}) is not a reverse split "
+            f"with old and new shares: {legs}. A cash takeover, spin-off or merger needs its own rule."
+        )
 
     removal_date = _effective_date(removal)
     fifo_acct_removal = _normalize_account(removal.account_id)
@@ -371,7 +372,7 @@ def _handle_tax_withheld(
 ) -> None:
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
-    nbp_rate = get_rate(t.currency, tx_date)
+    nbp_rate = get_rate(_require_currency(t), tx_date)
     tax_pln = to_pln(tax_amount, nbp_rate)
 
     if t.parent_uuid and t.parent_uuid in dividend_by_uuid:
@@ -404,7 +405,10 @@ def _handle_tax_withheld(
         return
 
     if not t.comment:
-        return
+        raise ValueError(
+            f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) "
+            f"links to no dividend and has no comment naming one."
+        )
 
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
@@ -461,15 +465,19 @@ def _handle_tax_withheld(
     if t.sum < 0:
         key = (symbol, tx_date.isoformat())
         matching_divs = dividend_by_symbol_date.get(key, [])
-        if matching_divs:
-            div = matching_divs[0]
-            div.tax_withheld += tax_amount
-            div.tax_withheld_pln += tax_pln
+        if not matching_divs:
+            raise ValueError(
+                f"Additional withholding {t.sum} {t.currency} for {symbol} on {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) matches no dividend paid that day."
+            )
+        div = matching_divs[0]
+        div.tax_withheld += tax_amount
+        div.tax_withheld_pln += tax_pln
         return
 
     # Try first to link cross-date refund to nearest preceding parent
-    # dividend (same symbol+account) — per art. 11a ust. 2 WHT i jego
-    # korekta używają kursu NBP z dnia oryginalnej dywidendy.
+    # dividend (same symbol+account): per art. 11a ust. 2 the withholding
+    # and its correction use the NBP rate of the original dividend's day.
     parent_div = None
     for ts, ev in sorted(
         dividend_txns_by_symbol.get(symbol, []),
@@ -975,8 +983,8 @@ def _aggregate_by_year(
 
             below_upo = is_below_upo_threshold(country, events)
             if below_upo:
-                # WHT pobrany ≤ stawka UPO → cały paid podlega odliczeniu
-                # (nie cap-ujemy artefaktów zaokrągleń w PLN)
+                # Withholding at or below the treaty rate is deductible in full;
+                # capping it would only clip PLN rounding.
                 c_to_deduct = min(c_paid, c_due)
             else:
                 c_to_deduct = min(c_paid, c_cap)

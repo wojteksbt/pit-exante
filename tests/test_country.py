@@ -65,22 +65,6 @@ class TestDeriveCountryUnknown:
         assert derive_country("US_TAX_RECALC") == "??"
 
 
-class TestDeriveCountryManualOverride:
-    """Manual overrides take precedence over auto-detection."""
-
-    def test_override_changes_country(self):
-        overrides = {"ACME.NASDAQ": "NL"}
-        assert derive_country("ACME.NASDAQ", currency="USD", overrides=overrides) == "NL"
-
-    def test_override_not_needed_passes_through(self):
-        overrides = {"ACME.NASDAQ": "NL"}
-        assert derive_country("GLOBEX.NASDAQ", currency="USD", overrides=overrides) == "US"
-
-    def test_override_beats_currency_heuristic(self):
-        overrides = {"WEIRD.NYSE": "US"}
-        assert derive_country("WEIRD.NYSE", currency="CAD", overrides=overrides) == "US"
-
-
 class TestRequireKnown:
     def test_country_with_treaty_rate_and_name_passes(self):
         assert require_known("IE", "x") == "IE"

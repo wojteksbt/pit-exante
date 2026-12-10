@@ -58,13 +58,9 @@ class UnknownCountryError(ValueError):
 def derive_country(
     symbol: str,
     currency: str | None = None,
-    overrides: dict[str, str] | None = None,
     isin: str | None = None,
 ) -> str:
     """ISO country of the paper's issuer, or '??' when neither the exchange nor the ISIN tells."""
-    if overrides and symbol in overrides:
-        return overrides[symbol]
-
     exchange = symbol.rsplit(".", 1)[-1] if "." in symbol else ""
     country = _EXCHANGE_COUNTRY.get(exchange)
     if country is None:

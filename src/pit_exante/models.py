@@ -100,10 +100,6 @@ class FifoLot:
     def total_cost(self) -> Decimal:
         return self.quantity * (self.price_per_unit + self.commission_per_unit)
 
-    @property
-    def total_cost_pln(self) -> Decimal:
-        return self.total_cost * self.nbp_rate
-
 
 @dataclass
 class TaxEvent:

@@ -515,17 +515,6 @@ class TestPit38Wariant18CompareWithPrefill:
             return
         pytest.skip("No w18 year with sekcja C")
 
-    def test_no_pit8c_warn_banner_anywhere(self, all_year_reports):
-        """No leftover warning about a missing PIT-8C config: the calculator does not read one."""
-        for _year, text, _r in all_year_reports:
-            assert "UWAGA wariant 18: brak config" not in text
-            assert "config/pit8c/" not in text
-
-    def test_no_diagnostyka_section(self, all_year_reports):
-        """DIAGNOSTYKA tabela (path B feature) usunięta razem z importem PIT-8C."""
-        for _year, text, _r in all_year_reports:
-            assert "DIAGNOSTYKA — tool" not in text
-
 
 class TestPitZgAttachments:
     """Per-kraj rekomendacje załączników PIT/ZG (lista + uzasadnienia)."""

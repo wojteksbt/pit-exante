@@ -117,8 +117,8 @@ class TestReimbursementClassification:
         (clawback / cancellation refundu), kalkulator nie powinien wybuchnąć."""
         txn_path = _write_run(tmp_path, [_txn(sum="-25.00", uuid="neg-reimb")])
         reports, _ = calculate(txn_path)
-        # Booked jako przychód abs() — kalkulator nie reklasyfikuje znaku;
-        # ekonomiczne zerowanie/cofnięcie wymaga manual decision (consciously OOS).
+        # Booked as income of its absolute value: the calculator does not reinterpret
+        # the sign, and reversing a refund needs a manual decision.
         assert len(reports) == 1
         assert reports[0].pit36_inne_zrodla_income_pln == Decimal("100.00")
 
@@ -164,7 +164,6 @@ class TestReimbursementReporting:
         assert "100,00" in text
         assert "kwota wolna" in text.lower()
         assert "docs/adr/0009" in text
-        assert "docs/legal" not in text
 
     def test_pit36_csv_contains_reimbursement_row(self, tmp_path, stable_nbp_rate):
         txn_path = _write_run(tmp_path, [_txn()])

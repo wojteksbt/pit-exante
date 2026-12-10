@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from pit_exante import calculator
+from pit_exante.models import UnknownCurrencyError
 
 # Timestamps — use 2024 dates so any NBP lookup hits a stable epoch.
 # (get_rate is mocked in fixtures below, so the values are nominal.)
 TS_2024_01_15 = 1705320000000  # 2024-01-15 12:00 UTC
-TS_2024_01_15_PLUS_3MIN = TS_2024_01_15 + 3 * 60 * 1000  # >2 min, fails timestamp match
-TS_2025_02_03 = 1738580400000  # 2025-02-03 12:00 UTC
+TS_2025_02_03 = 1738580400000  # 2025-02-03 11:00 UTC
 
 
 @pytest.fixture
@@ -450,16 +450,14 @@ class TestTimezoneYearBoundary:
 
 
 class TestReverseSplitOrchestration:
-    """End-to-end test of CORPORATE_ACTION processing — removal + addition
-    + fractional_cash payment legs, grouped by parent_uuid. Calculator must
-    apply reverse split to FIFO and book fractional_cash as a SECURITY sale.
+    """End-to-end CORPORATE ACTION processing: the removal, addition and cash
+    legs of one symbol are grouped together; the reverse split is applied to
+    FIFO and the cash for the fraction is booked as a SECURITY sale.
     """
 
     def test_reverse_split_with_fractional_cash(self, tmp_path, stable_nbp_rate):
-        # Reverse 2:1 split: 100 shares → 50 shares + 0.5 fractional → cash payment.
-        # Reality has 3 transactions sharing parent_uuid = "ca-parent".
+        # 1-for-2 reverse split: 101 shares → 50 shares, and 0.5 share paid in cash.
         txns = [
-            # Initial buy: 100 shares at $10.00 each
             _txn(
                 uuid="buy1",
                 id=1,
@@ -467,7 +465,7 @@ class TestReverseSplitOrchestration:
                 valueDate="2024-01-15",
                 symbolId="SPLIT.NYSE",
                 operationType="TRADE",
-                sum="100.0",
+                sum="101.0",
                 transactionPrice="10.00",
                 asset="SPLIT.NYSE",
                 orderId="o1",
@@ -479,12 +477,11 @@ class TestReverseSplitOrchestration:
                 valueDate="2024-01-15",
                 symbolId="SPLIT.NYSE",
                 operationType="TRADE",
-                sum="-1000.0",
+                sum="-1010.0",
                 transactionPrice=None,
                 asset="USD",
                 orderId="o1",
             ),
-            # CORPORATE_ACTION: removal of 100 old shares
             _txn(
                 uuid="ca-remove",
                 id=3,
@@ -492,12 +489,11 @@ class TestReverseSplitOrchestration:
                 valueDate="2024-04-25",
                 symbolId="SPLIT.NYSE",
                 operationType="CORPORATE ACTION",
-                sum="-100.0",
+                sum="-101.0",
                 asset="SPLIT.NYSE",
                 parentUuid="ca-parent",
             ),
-            # CORPORATE_ACTION: addition of 50 new shares (transactionPrice required —
-            # calculator only detects addition leg when ct.transaction_price is not None)
+            # The addition leg is recognised by its transactionPrice.
             _txn(
                 uuid="ca-add",
                 id=4,
@@ -510,7 +506,6 @@ class TestReverseSplitOrchestration:
                 asset="SPLIT.NYSE",
                 parentUuid="ca-parent",
             ),
-            # CORPORATE_ACTION: fractional cash payment for the 0.5 leftover
             _txn(
                 uuid="ca-cash",
                 id=5,
@@ -524,19 +519,108 @@ class TestReverseSplitOrchestration:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
-        reports, _ = calculator.calculate(path)
-        # Must produce a report for 2024 with at least one fractional_cash event
-        r2024 = next((r for r in reports if r.year == 2024), None)
-        assert r2024 is not None, "Expected 2024 report after reverse split"
-        fractional = [e for e in r2024.pit38_events if e.event_type == "fractional_cash"]
-        assert len(fractional) >= 1, (
-            f"Expected at least one fractional_cash event; got events: "
-            f"{[(e.event_type, e.symbol) for e in r2024.pit38_events]}"
-        )
-        # fractional_cash must be classified as SECURITY (papiery wartościowe)
+        reports, positions = calculator.calculate(path)
+        r2024 = next(r for r in reports if r.year == 2024)
+        [fractional] = [e for e in r2024.pit38_events if e.event_type == "fractional_cash"]
+
         from pit_exante.models import InstrumentKind
 
-        for e in fractional:
-            assert e.kind == InstrumentKind.SECURITY, (
-                f"fractional_cash event {e.symbol} kind {e.kind} != SECURITY"
-            )
+        assert fractional.kind == InstrumentKind.SECURITY
+        assert fractional.income_pln == Decimal("44.00")
+        assert fractional.cost_pln == Decimal("0")
+        assert sum(lot.quantity for lot in positions[("TEST0001", "SPLIT.NYSE")]) == Decimal("50")
+
+
+class TestRowsTheCalculatorCannotPlaceStop:
+    def _bought(self, symbol):
+        return [
+            _txn(
+                uuid="b1",
+                id=1,
+                symbolId=symbol,
+                operationType="TRADE",
+                sum="10.0",
+                transactionPrice="20.00",
+                asset=symbol,
+                orderId="o1",
+            ),
+            _txn(
+                uuid="b1c",
+                id=2,
+                symbolId=symbol,
+                operationType="TRADE",
+                sum="-200.0",
+                asset="USD",
+                orderId="o1",
+            ),
+        ]
+
+    def _corporate_action(self, uuid, id, symbol, asset, amount, price=None):
+        return _txn(
+            uuid=uuid,
+            id=id,
+            timestamp=TS_2025_02_03,
+            valueDate="2025-02-03",
+            symbolId=symbol,
+            operationType="CORPORATE ACTION",
+            sum=amount,
+            asset=asset,
+            transactionPrice=price,
+            parentUuid="ca",
+        )
+
+    def test_cash_takeover_without_new_shares_stops(self, tmp_path, stable_nbp_rate):
+        txns = self._bought("TAKE.NYSE") + [
+            self._corporate_action("ca-out", 3, "TAKE.NYSE", "TAKE.NYSE", "-10.0"),
+            self._corporate_action("ca-cash", 4, "TAKE.NYSE", "USD", "250.0"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"TAKE.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="TAKE.NYSE .* is not a reverse split"):
+            calculator.calculate(path)
+
+    def test_new_shares_without_removed_ones_stop(self, tmp_path, stable_nbp_rate):
+        txns = self._bought("SPIN.NYSE") + [
+            self._corporate_action("ca-in", 3, "SPIN.NYSE", "SPIN.NYSE", "3.0", price="5.00"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"SPIN.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="is not a reverse split"):
+            calculator.calculate(path)
+
+    def test_tax_row_with_unknown_parent_and_no_comment_stops(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend")
+        ]
+        path = _write_run(tmp_path, txns)
+        with pytest.raises(ValueError, match="tax1.*links to no dividend"):
+            calculator.calculate(path)
+
+    def test_additional_us_withholding_without_a_dividend_that_day_stops(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="ustax1",
+                id=2,
+                timestamp=TS_2024_01_15 + 10 * 24 * 3600 * 1000,
+                valueDate="2024-01-25",
+                operationType="US TAX",
+                sum="-5.0",
+                asset="USD",
+                comment="2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend"):
+            calculator.calculate(path)
+
+    def test_tax_row_without_a_settlement_currency_stops(self, tmp_path, monkeypatch):
+        def rate_needing_a_currency(currency, transaction_date):
+            assert currency is not None, "get_rate called without a currency"
+            return Decimal("4.0")
+
+        monkeypatch.setattr(calculator, "get_rate", rate_needing_a_currency)
+        txns = [_txn(uuid="tax2", operationType="TAX", sum="-1.0", symbolId="ODD.XYZ", asset="ODD.XYZ")]
+        path = _write_run(tmp_path, txns)
+        with pytest.raises(UnknownCurrencyError, match="ODD.XYZ"):
+            calculator.calculate(path)

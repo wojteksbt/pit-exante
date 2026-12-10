@@ -136,7 +136,7 @@ def _papiery_country_breakdown(
     """Przychód i koszt papierów per kraj emitenta, do PIT/ZG.
 
     Opłaty (event_type=fee) nie mają kraju — sumują się tylko w łącznych
-    papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
+    papiery_wart_cost. Stąd Σ net po krajach != łączny net (różnica = opłaty).
     """
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
@@ -548,7 +548,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         )
         zeroed = sorted(c for c, (inc, cost) in breakdown.items() if inc - cost < 0)
         # Guard is the equality itself, not "profit year": a country zeroed by its own
-        # loss, or income the per-kraj breakdown cannot attribute, also breaks it.
+        # loss, or income the per-country breakdown cannot attribute, also breaks it.
         if razem_pl > 0 and not zeroed and sum_pitzg - razem_pl == fee_costs:
             lines.append(f"  Stąd Σ poz. 29 PIT/ZG ({_fmt(sum_pitzg).strip()} PLN) przewyższa dochód")
             lines.append(
