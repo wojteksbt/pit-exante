@@ -1,0 +1,91 @@
+# ADR-0010: Fail-fast — pełna lista strażników i wyjątek dla krótkiej sprzedaży
+
+**Status:** Accepted
+**Date:** 2026-12-10
+**Supersedes:** ADR-0002
+
+## Context
+
+Kalkulator pit-exante to single-user tool uruchamiany ~raz/rok przed
+złożeniem PIT. Gdy w danych pojawia się anomalia — np. refund WHT większy
+niż oryginalny WHT, dywidenda na CFD, dywidenda PLN z nierozpoznanej
+giełdy — istnieją trzy możliwe reakcje:
+
+1. Cicho pominąć (continue) — tradycyjne dla parserów
+2. Logger.warning — kontynuować z ostrzeżeniem w stderr
+3. raise ValueError — zatrzymać kalkulator do podjęcia decyzji
+
+Pre-2026-04 kod używał miks (1) i (2). Konsekwencja: kalkulator producował
+"prawie poprawny" PIT w przypadku anomalii, a użytkownik składał błędny PIT
+nie zauważając warning'u.
+
+ADR-0002 wprowadził zatrzymanie dla pięciu anomalii. W grudniu 2026 doszły
+kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała się
+USD, nieznany typ operacji był pomijany, CFD rozpoznawano progiem kwotowym
+zamiast typem instrumentu, kraj bez stawki UPO dostawał 19% (ADR-0011),
+corporate action inna niż reverse split i podatek u źródła bez dywidendy
+znikały, a sprzedaż akcji bez pozycji nie była nigdzie widoczna. Ten ADR
+zastępuje ADR-0002 pełną listą strażników.
+
+## Decision
+
+**Wszystkie anomalie podatkowe → wyjątek (`ValueError` lub jego podklasa;
+instrument bez metadanych daje `UnknownInstrumentError`, podklasę
+`KeyError`) z czytelnym hintem, co sprawdzić.**
+
+| Anomalia | Test |
+|---|---|
+| Zwrot podatku u źródła większy niż pobrany podatek | `TestOverRefund` |
+| Zwrot dotyczący dywidendy z poprzedniego roku (ADR-0006) | `TestRefundCrossYear` |
+| Dywidenda albo sprzedaż papieru z nieznanego kraju, kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
+| Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
+| Instrument bez metadanych i bez override'u, nieznany `symbolType` | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises` |
+| Wiersz instrumentu, którego waluty nie da się ustalić | `TestUnknownCurrency` |
+| Nieznany `operationType` | `test_unknown_type_raises` |
+| Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja) | `TestRowsTheCalculatorCannotPlaceStop` |
+| Podatek u źródła, którego nie da się powiązać z dywidendą; wiersz podatku bez waluty | `TestRowsTheCalculatorCannotPlaceStop` |
+| Wiersze corporate action, których nie da się sparować w jedno zdarzenie | `TestCorporateActionPairing` |
+| Przeliczenie podatku za inny rok podatkowy bez zapisanego roku (ADR-0013) | `TestRecalculationOfAnotherTaxYear` |
+
+Jeden wyjątek od zatrzymania: **sprzedaż akcji bez otwartej pozycji**.
+Broker ją wykonuje (ADR-0009 opisuje taki przypadek), a podatek powstaje
+dopiero przy odkupie, więc kalkulator otwiera pozycję krótką i liczy dalej,
+ale raport roku wymienia tę sprzedaż osobno i pokazuje krótkie pozycje
+otwarte na 31.12. Zatrzymanie uniemożliwiłoby rozliczenie roku, w którym
+taka sprzedaż naprawdę się zdarzyła.
+
+Komunikat wyjątku podaje, czego dotyczy (uuid, symbol albo data) i dlaczego
+to problem; większość wskazuje też następny krok (wpis w
+`symbol_overrides.json` albo `tax_years.json`, konsultacja z doradcą,
+sprawdzenie danych Exante).
+
+## Considered alternatives
+
+- **logger.warning + continue** — wcześniejsze zachowanie dla dywidendy
+  na CFD i nieznanego instrumentu. Odrzucone: warningi w stderr są
+  niewidoczne dla użytkownika składającego PIT przez UI.
+- **Manual verification raport** — kalkulator generuje listę "issues to
+  review" zamiast zatrzymywać się. Odrzucone: dodatkowy etap procesu,
+  i tak wymaga zatrzymania, mniej przejrzysty.
+- **Per-anomaly konfiguracja (allow/warn/error)** — feature flag.
+  Odrzucone: over-engineering dla single-user tool, default=error i
+  tak byłby właściwy.
+
+## Empirical evidence
+
+- Na danych autora żaden strażnik nie zadziałał — są na przyszłość.
+  Krótka sprzedaż akcji w tych danych występuje i teraz jest widoczna w raporcie.
+- Zasada: narzędzie dla jednej osoby, uruchamiane raz w roku — cichy błąd
+  oznacza błędny PIT.
+
+## Consequences
+
+- Gdy w przyszłości pojawi się anomalia, kalkulator zatrzyma się i wymusi
+  decyzję — zamiast cicho generować zły PIT
+- Niektóre strażniki (nieznany kraj, dywidenda na CFD) wymagają od
+  użytkownika modyfikacji `symbol_overrides.json` lub `country.py`, zanim
+  kalkulator zacznie znowu działać — to feature, nie bug
+- ADR-0006 opisuje zwrot dotyczący poprzedniego roku z opcjami A/B
+  do podjęcia decyzji
+- Zdarzenie podobne do REIMBURSEMENT (ADR-0009), ale z innym
+  `operationType`, zatrzymuje kalkulator jako nieznany typ operacji

@@ -1,6 +1,6 @@
 # ADR-0002: Fail-fast > silent warning dla anomalii podatkowych
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0010
 **Date:** 2026-04-26
 
 ## Context

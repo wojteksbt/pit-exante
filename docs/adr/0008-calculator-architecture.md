@@ -1,6 +1,6 @@
 # ADR-0008: Architektura calculator.py — match/case + indeksy + helpers
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0012
 **Date:** 2026-04-27
 
 ## Context

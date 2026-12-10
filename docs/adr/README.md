@@ -49,3 +49,7 @@ place.
 - [ADR-0007 — NBP API jako autorytet (drop kalendarz świąt)](0007-nbp-api-authority.md)
 - [ADR-0008 — Architektura calculator.py (match/case + indeksy + helpers)](0008-calculator-architecture.md)
 - [ADR-0009 — REIMBURSEMENT → PIT-36 inne źródła (art. 20)](0009-reimbursement-other-sources.md)
+- [ADR-0010 — Fail-fast: pełna lista strażników, wyjątek dla krótkiej sprzedaży](0010-fail-fast-full-guard-list.md) (zastępuje ADR-0002)
+- [ADR-0011 — Per-country UPO cap; kraj bez wpisu zatrzymuje kalkulator](0011-per-country-upo-cap-unknown-country-stops.md) (zastępuje ADR-0004)
+- [ADR-0012 — Architektura calculator.py po grudniowych zmianach](0012-calculator-architecture-december.md) (zastępuje ADR-0008)
+- [ADR-0013 — Korekta podatku za inny rok podatkowy: rok wybierany jawnie](0013-recalculation-of-another-tax-year.md)

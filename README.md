@@ -12,7 +12,7 @@ uv run pytest
 
 The second line runs on a synthetic account in [`examples/`](examples/) — fictional instruments, real NBP rates, cached next to the data, so no broker account and no API calls — and writes the same reports as the committed sample, e.g. [`examples/output/pit_2025.txt`](examples/output/pit_2025.txt).
 
-Money is `Decimal`, rounded half-up per event; each FIFO lot keeps the rate of its own purchase day; and the calculator stops on anything it cannot classify with certainty — an unknown country, currency, operation type or instrument — instead of guessing ([ADR-0002](docs/adr/0002-fail-fast-tax-anomalies.md)). Legal judgment calls are recorded, with the readings that were rejected, in [`docs/adr/`](docs/adr/).
+Money is `Decimal`, rounded half-up per event; each FIFO lot keeps the rate of its own purchase day; and the calculator stops on anything it cannot classify with certainty — an unknown country, currency, operation type or instrument — instead of guessing ([ADR-0010](docs/adr/0010-fail-fast-full-guard-list.md)). Legal judgment calls are recorded, with the readings that were rejected, in [`docs/adr/`](docs/adr/).
 
 The reports, the ADRs and the rest of this README are in Polish. Terms that also appear in code:
 
