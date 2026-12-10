@@ -484,8 +484,7 @@ def _handle_tax_withheld(
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
-        matched = _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol)
-        if not matched:
+        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
             unlinked_tax_entries.append(t)
         return
 
@@ -868,10 +867,8 @@ def calculate(
     for t in unlinked_tax_entries:
         tx_date = _timestamp_date(t)
         currency = _require_currency(t)
-        tax_amount = abs(t.sum)
         nbp_rate = get_rate(currency, tx_date)
-        tax_pln = to_pln(tax_amount, nbp_rate)
-        if not _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol):
+        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
             raise ValueError(
                 f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
