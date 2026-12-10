@@ -47,6 +47,18 @@ class TestFetchSymbolMetadata:
 
         assert seen["auth"] == "Basic a2V5OnNlY3JldA=="
 
+    def test_symbol_with_a_slash_stays_one_path_segment(self, monkeypatch):
+        seen = {}
+
+        def fake_urlopen(req, timeout):
+            seen["url"] = req.full_url
+            return _FakeResponse(b"{}")
+
+        monkeypatch.setattr(download, "urlopen", fake_urlopen)
+        download.fetch_symbol_metadata(HEADERS, "EUR/USD.E.FX")
+
+        assert seen["url"] == f"{download.BASE_URL}/symbols/EUR%2FUSD.E.FX"
+
     def test_404_returns_none(self, monkeypatch):
         def fake_urlopen(req, timeout):
             raise HTTPError(req.full_url, 404, "Not Found", {}, BytesIO(b""))
