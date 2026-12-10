@@ -586,6 +586,24 @@ class TestRowsTheCalculatorCannotPlaceStop:
         with pytest.raises(ValueError, match="is not a reverse split"):
             calculator.calculate(path)
 
+    @pytest.mark.parametrize(
+        ("bought", "removed", "message"),
+        [
+            (False, "-10.0", "removes 10.0 shares, but 0 are on record"),
+            (True, "-4.0", "removes 4.0 shares, but 10.0 are on record"),
+        ],
+    )
+    def test_reverse_split_removing_other_than_the_shares_on_record_stops(
+        self, tmp_path, stable_nbp_rate, bought, removed, message
+    ):
+        txns = (self._bought("REV.NYSE") if bought else []) + [
+            self._corporate_action("ca-out", 3, "REV.NYSE", "REV.NYSE", removed),
+            self._corporate_action("ca-in", 4, "REV.NYSE", "REV.NYSE", "2.0", price="40.00"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match=f"REV.NYSE .*{message}"):
+            calculator.calculate(path)
+
     def test_tax_row_with_unknown_parent_and_no_comment_stops(self, tmp_path, stable_nbp_rate):
         txns = [
             _txn(uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend")

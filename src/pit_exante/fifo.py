@@ -227,6 +227,13 @@ class FifoEngine:
         key = self._key(account_id, symbol)
         queue = self._queues[key]
 
+        held = sum((lot.quantity for lot in queue), Decimal("0"))
+        if held != old_quantity:
+            raise ValueError(
+                f"Reverse split of {symbol} on {reverse_date.isoformat()} ({account_id}) removes {old_quantity} "
+                f"shares, but {held} are on record, so the cost of the new shares is unknown."
+            )
+
         total_cost_pln = Decimal("0")
         total_cost_original = Decimal("0")
         old_lots: list[FifoLot] = []
