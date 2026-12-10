@@ -31,7 +31,7 @@ PODATEK (19% od dochodu):                            311,00 PLN
 
 ══════════════════════════════════════════════════════════════════════
  Dywidendy zagraniczne — Rok 2024
- → PIT-38 sekcja G + załącznik PIT/ZG
+ → PIT-38 sekcja G
 ══════════════════════════════════════════════════════════════════════
 
 DYWIDENDY BRUTTO (do wyliczenia poz. 45):                 913,92 PLN

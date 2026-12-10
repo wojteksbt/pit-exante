@@ -382,7 +382,7 @@ class TestReverseSplit:
         assert len(events) == 1
         assert events[0].event_type == "fractional_cash"
         assert events[0].income_original == Decimal("23.57")
-        assert events[0].cost_original == Decimal("0")  # zero cost per Exante convention
+        assert events[0].cost_original == Decimal("0")  # as the PitFx statement books it (ADR-0005)
 
     def test_reverse_split_keeps_the_pln_cost_of_every_lot(self):
         fifo = FifoEngine()

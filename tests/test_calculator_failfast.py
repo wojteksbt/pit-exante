@@ -1,4 +1,4 @@
-"""Fail-fast guards for tax anomalies (ADR-0002): over-refund, unknown country, cross-year refund, CFD dividend, unknown instrument."""
+"""The guards of ADR-0010: rows the calculator cannot book with certainty stop it."""
 
 import json
 from datetime import UTC, date
@@ -451,7 +451,7 @@ class TestTimezoneYearBoundary:
 
 class TestReverseSplitOrchestration:
     """End-to-end CORPORATE ACTION processing: the removal, addition and cash
-    legs of one symbol are grouped together; the reverse split is applied to
+    legs of one corporate action are paired; the reverse split is applied to
     FIFO and the cash for the fraction is booked as a SECURITY sale.
     """
 
@@ -586,6 +586,24 @@ class TestRowsTheCalculatorCannotPlaceStop:
         with pytest.raises(ValueError, match="is not a reverse split"):
             calculator.calculate(path)
 
+    @pytest.mark.parametrize(
+        ("bought", "removed", "message"),
+        [
+            (False, "-10.0", "removes 10.0 shares, but 0 are on record"),
+            (True, "-4.0", "removes 4.0 shares, but 10.0 are on record"),
+        ],
+    )
+    def test_reverse_split_removing_other_than_the_shares_on_record_stops(
+        self, tmp_path, stable_nbp_rate, bought, removed, message
+    ):
+        txns = (self._bought("REV.NYSE") if bought else []) + [
+            self._corporate_action("ca-out", 3, "REV.NYSE", "REV.NYSE", removed),
+            self._corporate_action("ca-in", 4, "REV.NYSE", "REV.NYSE", "2.0", price="40.00"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match=f"REV.NYSE .*{message}"):
+            calculator.calculate(path)
+
     def test_tax_row_with_unknown_parent_and_no_comment_stops(self, tmp_path, stable_nbp_rate):
         txns = [
             _txn(uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend")
@@ -614,6 +632,26 @@ class TestRowsTheCalculatorCannotPlaceStop:
         with pytest.raises(ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend"):
             calculator.calculate(path)
 
+    def test_tax_row_of_a_paper_with_no_dividend_within_a_minute_stops(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="tax3",
+                id=2,
+                timestamp=TS_2024_01_15 + 24 * 3600 * 1000,
+                valueDate="2024-01-16",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-15.0",
+                asset="USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="tax3.*matches no dividend of AAPL.NASDAQ"):
+            calculator.calculate(path)
+
     def test_tax_row_without_a_settlement_currency_stops(self, tmp_path, monkeypatch):
         def rate_needing_a_currency(currency, transaction_date):
             assert currency is not None, "get_rate called without a currency"
@@ -623,6 +661,70 @@ class TestRowsTheCalculatorCannotPlaceStop:
         txns = [_txn(uuid="tax2", operationType="TAX", sum="-1.0", symbolId="ODD.XYZ", asset="ODD.XYZ")]
         path = _write_run(tmp_path, txns)
         with pytest.raises(UnknownCurrencyError, match="ODD.XYZ"):
+            calculator.calculate(path)
+
+
+class TestTaxRowMatchedToADividendByTime:
+    def test_a_refund_lowers_the_tax_withheld(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="tax1",
+                id=2,
+                timestamp=TS_2024_01_15 + 1000,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-15.0",
+                asset="USD",
+                parentUuid="div1",
+            ),
+            _txn(
+                uuid="refund1",
+                id=3,
+                timestamp=TS_2024_01_15 + 2000,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="5.0",
+                asset="USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        [div] = reports[0].dividend_events
+        assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
+
+
+class TestTaxCorrectionWithoutADividend:
+    def test_correction_for_a_paper_without_dividends_goes_to_that_papers_country(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            _txn(
+                uuid="tax-ca",
+                operationType="TAX",
+                sum="-3.0",
+                asset="CAD",
+                comment="10 shares ExD 2024-01-10 PD 2024-01-15 dividend MAPLE.TMX 5.00 CAD",
+            )
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        assert [(e.symbol, e.country) for e in reports[0].dividend_events] == [("MAPLE.TMX", "CA")]
+
+    def test_correction_naming_no_paper_stops_unless_it_is_us_tax(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="tax-x",
+                operationType="TAX",
+                sum="-3.0",
+                asset="EUR",
+                comment="Withholding tax adjustment",
+            )
+        ]
+        path = _write_run(tmp_path, txns)
+        with pytest.raises(ValueError, match="tax-x.*names no paper"):
             calculator.calculate(path)
 
 

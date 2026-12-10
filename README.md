@@ -168,7 +168,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 ### Metodologia podatkowa
 
 - **Limit z art. 30a ust. 9 (dywidendy) liczony per-UPO 15% × brutto** ("interpretacja B", zgodna z linią KIS i praktyką biur typu PitFx). Alternatywna interpretacja A (cap = 19% × brutto) jest poparta wyrokiem NSA II FSK 1171/22 (28.02.2023) i niektórzy doradcy ją stosują — w obecnej implementacji nie jest dostępna jako tryb.
-- **Straty z lat ubiegłych (art. 9 ust. 3 / ust. 6 ustawy o PIT)** — Tool drukuje notę informacyjną w sekcji D PIT-38 z propozycją kwot na podstawie strat z lat widocznych w danych Exante (okno Y-5..Y-1). Tool NIE liczy automatycznie poz. 28/30 i NIE zna strat z innych brokerów / krypto / papierów PL ani historii ile straty już rozliczyłeś — to zostaje decyzją podatnika.
+- **Straty z lat ubiegłych (art. 9 ust. 3 / ust. 6 ustawy o PIT)** — program drukuje notę informacyjną w sekcji D PIT-38 z propozycją kwot na podstawie strat z lat widocznych w danych Exante (okno Y-5..Y-1). Program NIE liczy automatycznie poz. 28/30 i NIE zna strat z innych brokerów ani z papierów notowanych w Polsce, ani historii, ile straty już rozliczyłeś — to zostaje decyzją podatnika.
 - **Autoconversion (EUR↔USD u brokera)** jest pomijana jako zdarzenie podatkowe — art. 24c dotyczy działalności gospodarczej. Komercyjne biura (np. PitFx) traktują ją jako zdarzenie kapitałowe. Skutek: nasz dochód kapitałowy może być nieco niższy/wyższy vs raport biura (rząd kilkudziesięciu PLN/rok dla typowej aktywności).
 - **Rounding:** każda pozycja PLN kwantowana do 1 grosza (`ROUND_HALF_UP`) na poziomie zdarzenia. Tolerancja UPO cap: 0,1pp. Końcowe sumy w `pit_YYYY.txt` mogą różnić się od raportu biura o pojedyncze grosze.
 
@@ -177,15 +177,16 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013). Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
-- **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły.
-- **Podatek u źródła bez dywidendy** — wiersz `TAX`/`US TAX`, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza albo dodatkowy podatek bez dywidendy z tego dnia) — fail-fast.
+- **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły. Reverse split, który usuwa inną liczbę akcji niż jest na rachunku, też zatrzymuje kalkulator.
+- **Podatek u źródła bez dywidendy** — wiersz `TAX`/`US TAX`, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty) — fail-fast. Korekta bez dywidendy, która wskazuje papier, trafia do kraju tego papieru, a wiersz `US TAX` — do USA; korekta, która nie jest `US TAX` i nie wskazuje papieru, zatrzymuje kalkulator.
+- **Opcje, futures, obligacje** (`symbolType` `OPTION`, `FUTURE`, `BOND`) — fail-fast jako nieznany typ: wykonanie i wygaśnięcie opcji, dzienne rozliczenie futures i narosłe odsetki obligacji nie mają w kalkulatorze reguły.
 
 ### Inne
 
 - Program zakłada jedną walutę rozliczenia per instrument (derivowaną z exchange suffix lub `asset`). Egzotyczne instrumenty wielowalutowe nie są wspierane.
 - Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `data/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
-- Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Opcje, futures, obligacje, dywidendy z innych krajów nie były weryfikowane.
-- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Cache jest persistowany na końcu udanego przebiegu kalkulatora.
+- Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Dywidendy z innych krajów nie były weryfikowane.
+- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Nowe kursy trafiają do cache, gdy kalkulator przejdzie przez wszystkie transakcje — także jeśli potem zatrzyma się na nieznanym instrumencie albo kraju.
 
 ## Licencja
 

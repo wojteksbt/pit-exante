@@ -24,8 +24,11 @@ kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała si
 USD, nieznany typ operacji był pomijany, CFD rozpoznawano progiem kwotowym
 zamiast typem instrumentu, kraj bez stawki UPO dostawał 19% (ADR-0011),
 corporate action inna niż reverse split i podatek u źródła bez dywidendy
-znikały, a sprzedaż akcji bez pozycji nie była nigdzie widoczna. Ten ADR
-zastępuje ADR-0002 pełną listą strażników.
+znikały, sprzedaż akcji bez pozycji nie była nigdzie widoczna, korekta
+podatku bez dywidendy zawsze trafiała do USA, reverse split akcji, których
+nie było na rachunku, tworzył partię o koszcie 0, a opcje, futures
+i obligacje przechodziły bez reguły. Ten ADR zastępuje ADR-0002 pełną listą
+strażników.
 
 ## Decision
 
@@ -39,13 +42,18 @@ instrument bez metadanych daje `UnknownInstrumentError`, podklasę
 | Zwrot dotyczący dywidendy z poprzedniego roku (ADR-0006) | `TestRefundCrossYear` |
 | Dywidenda albo sprzedaż papieru z nieznanego kraju, kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
 | Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
-| Instrument bez metadanych i bez override'u, nieznany `symbolType` | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises` |
+| Instrument bez metadanych i bez override'u, nieznany `symbolType`, w tym opcje, futures i obligacje | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises`, `test_types_without_a_rule_of_their_own_raise` |
 | Wiersz instrumentu, którego waluty nie da się ustalić | `TestUnknownCurrency` |
 | Nieznany `operationType` | `test_unknown_type_raises` |
-| Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja) | `TestRowsTheCalculatorCannotPlaceStop` |
-| Podatek u źródła, którego nie da się powiązać z dywidendą; wiersz podatku bez waluty | `TestRowsTheCalculatorCannotPlaceStop` |
+| Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja); reverse split, który usuwa inną liczbę akcji niż jest na rachunku | `TestRowsTheCalculatorCannotPlaceStop` |
+| Podatek u źródła, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty); wiersz podatku bez waluty | `TestRowsTheCalculatorCannotPlaceStop` |
+| Korekta podatku bez dywidendy, która nie jest `US TAX` i nie wskazuje papieru, więc nie wiadomo, który kraj pobrał podatek | `TestTaxCorrectionWithoutADividend` |
 | Wiersze corporate action, których nie da się sparować w jedno zdarzenie | `TestCorporateActionPairing` |
 | Przeliczenie podatku za inny rok podatkowy bez zapisanego roku (ADR-0013) | `TestRecalculationOfAnotherTaxYear` |
+
+Korekta podatku bez dywidendy, która wskazuje papier albo jest wierszem
+`US TAX`, nie zatrzymuje: trafia z zerowym przychodem do kraju papieru
+(wiersz `US TAX` — do USA), w roku według ADR-0013.
 
 Jeden wyjątek od zatrzymania: **sprzedaż akcji bez otwartej pozycji**.
 Broker ją wykonuje (ADR-0009 opisuje taki przypadek), a podatek powstaje
@@ -73,7 +81,10 @@ sprawdzenie danych Exante).
 
 ## Empirical evidence
 
-- Na danych autora żaden strażnik nie zadziałał — są na przyszłość.
+- Na danych autora przeliczenie podatku za inny rok (ADR-0013) zatrzymało
+  kalkulator do czasu wpisu w `tax_years.json`. Z tym wpisem i z
+  `symbol_overrides.json` żaden strażnik się nie uruchamia — pozostałe są
+  na przyszłość.
   Krótka sprzedaż akcji w tych danych występuje i teraz jest widoczna w raporcie.
 - Zasada: narzędzie dla jednej osoby, uruchamiane raz w roku — cichy błąd
   oznacza błędny PIT.

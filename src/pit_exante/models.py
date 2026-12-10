@@ -62,8 +62,8 @@ class UnknownCurrencyError(ValueError):
 class UnknownTypeError(ValueError):
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
-            f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. "
-            f"Add to EXANTE_TYPE_TO_KIND in symbol_metadata.py."
+            f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. Decide how the instrument "
+            f"is taxed, then add its type to EXANTE_TYPE_TO_KIND in symbol_metadata.py."
         )
         self.symbol_type = symbol_type
         self.symbol_id = symbol_id
@@ -148,7 +148,7 @@ class DividendEvent:
 class CountryDividend:
     country: str
     income_pln: Decimal = Decimal("0")
-    tax_paid_pln: Decimal = Decimal("0")  # WHT faktycznie zapłacony za granicą
+    tax_paid_pln: Decimal = Decimal("0")  # withheld abroad, before the treaty cap
     tax_due_pln: Decimal = Decimal("0")
     tax_to_deduct_pln: Decimal = Decimal("0")
     events: list[DividendEvent] = field(default_factory=list)

@@ -31,7 +31,7 @@ PODATEK (19% od dochodu):                              0,00 PLN
 
 ══════════════════════════════════════════════════════════════════════
  Dywidendy zagraniczne — Rok 2023
- → PIT-38 sekcja G + załącznik PIT/ZG
+ → PIT-38 sekcja G
 ══════════════════════════════════════════════════════════════════════
 
 DYWIDENDY BRUTTO (do wyliczenia poz. 45):                 203,85 PLN

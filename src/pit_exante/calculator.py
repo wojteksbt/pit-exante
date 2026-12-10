@@ -34,10 +34,8 @@ from .nbp import get_rate, save_cache_if_dirty
 from .parser import is_instrument_trade, parse_transactions
 from .symbol_metadata import classify as classify_kind
 
-# Placeholder symbols used internally for tax-only events that have no
-# associated instrument (US TAX recalculation, unmatched standalone TAX
-# entries). These are exempt from the kind-classification fail-fast.
-_SYNTHETIC_DIVIDEND_SYMBOLS = frozenset({"US_TAX_RECALC", "TAX_UNLINKED"})
+# Stands in for the paper of a US tax recalculation booked without a dividend; not an instrument.
+_US_TAX_RECALC = "US_TAX_RECALC"
 
 
 def _load_kind_lookup(
@@ -157,7 +155,7 @@ def _build_execution_date_map(transactions: list[Transaction]) -> dict[str, date
     """Execution date per order.
 
     Exante COMMISSION valueDate is the trade execution date (T+0),
-    while TRADE valueDate is the settlement date (T+2 for US stocks).
+    while TRADE valueDate is the settlement date, a day or more later.
     """
     exec_dates: dict[str, date] = {}
     for t in transactions:
@@ -427,6 +425,25 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
     )
 
 
+def _tax_correction(
+    t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
+) -> DividendEvent:
+    """A tax row with no dividend to attach to; a refund (a positive row) lowers the tax paid."""
+    return DividendEvent(
+        date=_recalculation_date(t, _timestamp_date(t), tax_years),
+        symbol=symbol,
+        account_id=t.account_id,
+        gross_amount=Decimal("0"),
+        gross_amount_pln=Decimal("0"),
+        tax_withheld=-t.sum,
+        tax_withheld_pln=to_pln(-t.sum, nbp_rate),
+        currency=t.currency,
+        nbp_rate=nbp_rate,
+        comment=t.comment or "",
+        country=country,
+    )
+
+
 def _handle_tax_withheld(
     t: Transaction,
     dividend_events: list[DividendEvent],
@@ -467,8 +484,7 @@ def _handle_tax_withheld(
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
-        matched = _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol)
-        if not matched:
+        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
             unlinked_tax_entries.append(t)
         return
 
@@ -478,43 +494,27 @@ def _handle_tax_withheld(
             f"links to no dividend and has no comment naming one."
         )
 
+    us_tax = t.operation_type == "US TAX"
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
-        div_event = DividendEvent(
-            date=_recalculation_date(t, tx_date, tax_years),
-            symbol="US_TAX_RECALC",
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum if t.sum > 0 else tax_amount,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate) if t.sum > 0 else tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment or "",
-            country="US",
-        )
-        dividend_events.append(div_event)
+        if not us_tax:
+            raise ValueError(
+                f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to "
+                f"no dividend and its comment names no paper, so the country that took the tax is unknown."
+            )
+        dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
         return
 
     if symbol not in dividend_txns_by_symbol:
-        if country_of(symbol, t.currency) == "??":
+        country = country_of(symbol, t.currency)
+        if country == "??":
             raise UnknownCountryError(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
-        div_event = DividendEvent(
-            date=_recalculation_date(t, tx_date, tax_years),
-            symbol="US_TAX_RECALC",
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum if t.sum > 0 else tax_amount,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate) if t.sum > 0 else tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment or "",
-            country="US",
-        )
-        dividend_events.append(div_event)
+        if us_tax:
+            dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
+        else:
+            dividend_events.append(_tax_correction(t, symbol, country, nbp_rate, tax_years))
         return
 
     sign_amount = tax_amount if t.sum < 0 else -tax_amount
@@ -563,20 +563,15 @@ def _handle_tax_withheld(
     if parent_div is not None:
         if parent_div.date.year < tx_date.year:
             raise ValueError(
-                f"Refund cross-year detected: {t.sum} {t.currency} "
-                f"received {tx_date.isoformat()} relates to dividend "
-                f"{parent_div.symbol} from "
-                f"{parent_div.date.isoformat()} "
-                f"({parent_div.date.year}). "
-                f"Polish PIT does not have unambiguous handling for "
-                f"this case — requires manual decision:\n"
-                f"  (A) Korekta PIT-{parent_div.date.year}: zmniejsz "
-                f"tax_paid o refund, ewentualnie czynny żal.\n"
-                f"  (B) Negatywny WHT w PIT-{tx_date.year}: zmniejsz "
-                f"tax_paid roku otrzymania.\n"
-                f"Skonsultuj doradcę podatkowego. Po decyzji: "
-                f"zmodyfikuj data/transactions.json lub dodaj "
-                f"override do code path."
+                f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) relates to the {parent_div.symbol} dividend of "
+                f"{parent_div.date.isoformat()}. Polish law has no single rule for it; decide with "
+                f"a tax adviser:\n"
+                f"  (A) correct the return for {parent_div.date.year}: lower its tax paid abroad by "
+                f"the refund, possibly with a voluntary disclosure (czynny żal);\n"
+                f"  (B) book it in {tx_date.year} as negative withholding, lowering that year's tax "
+                f"paid abroad.\n"
+                f"Then change the refund row or the code as ADR-0006 describes for the chosen option."
             )
         if t.sum > 0:
             parent_div.tax_withheld -= t.sum
@@ -838,8 +833,8 @@ def calculate(
                     raise ValueError(
                         f"REIMBURSEMENT in unsupported currency {t.currency!r} "
                         f"(uuid={t.uuid}, date={tx_date.isoformat()}). "
-                        f"Add to BARE_CURRENCIES + NBP _VALID_NBP_CURRENCIES "
-                        f"or skip via override."
+                        f"Add the currency to BARE_CURRENCIES in models.py and "
+                        f"_VALID_NBP_CURRENCIES in nbp.py."
                     )
                 nbp_rate = get_rate(t.currency, tx_date)
                 amount_orig = abs(t.sum)
@@ -855,7 +850,7 @@ def calculate(
                     cost_pln=Decimal("0"),
                     currency=t.currency,
                     nbp_rate=nbp_rate,
-                    details=f"Zwrot broker (PIT-36 inne źródła): {t.sum} {t.currency} — uuid={t.uuid}",
+                    details=f"Broker reimbursement (PIT-36 other sources): {t.sum} {t.currency} — uuid={t.uuid}",
                 )
                 tax_events.append(event)
 
@@ -868,29 +863,17 @@ def calculate(
     if current_year is not None:
         year_end[current_year] = fifo.snapshot()
 
-    # Deferred TAX matching: retry unlinked entries now that all dividends exist
+    # A tax row can be booked a moment before its dividend; retry now that all dividends exist.
     for t in unlinked_tax_entries:
         tx_date = _timestamp_date(t)
         currency = _require_currency(t)
-        tax_amount = abs(t.sum)
         nbp_rate = get_rate(currency, tx_date)
-        tax_pln = to_pln(tax_amount, nbp_rate)
-        if not _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol):
-            symbol = t.symbol_id or "TAX_UNLINKED"
-            div_event = DividendEvent(
-                date=tx_date,
-                symbol=symbol,
-                account_id=t.account_id,
-                gross_amount=Decimal("0"),
-                gross_amount_pln=Decimal("0"),
-                tax_withheld=tax_amount,
-                tax_withheld_pln=tax_pln,
-                currency=currency,
-                nbp_rate=nbp_rate,
-                comment=t.comment or f"Unlinked TAX for {symbol}",
-                country=country_of(symbol, currency),
+        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
+            raise ValueError(
+                f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
+                f"so there is no dividend to deduct it from."
             )
-            dividend_events.append(div_event)
 
     save_cache_if_dirty()
 
@@ -900,7 +883,7 @@ def calculate(
     # A CFD paying a dividend, or a dividend on an unknown instrument or from
     # an unknown country, needs a manual decision; skipping it would file a wrong PIT.
     for div in dividend_events:
-        if div.symbol in _SYNTHETIC_DIVIDEND_SYMBOLS:
+        if div.symbol == _US_TAX_RECALC:
             continue
         try:
             kind = classify_kind(div.symbol, symbols, overrides)
@@ -914,10 +897,10 @@ def calculate(
             ) from e
         if kind == InstrumentKind.DERIVATIVE:
             raise ValueError(
-                f"CFD/derivative dividend not supported: {div.symbol} on "
-                f"{div.date.isoformat()}. Księgowanie wymaga konsultacji z "
-                f"doradcą — sekcja G (zwykła zagraniczna) vs sekcja C wiersz 3 "
-                f"(instrumenty pochodne). Po decyzji: dodaj override do code path."
+                f"CFD/derivative dividend not supported: {div.symbol} on {div.date.isoformat()}. "
+                f"Whether it is a foreign dividend (section G) or derivatives income (section C) "
+                f"needs a tax adviser; the calculator has a rule for neither, so add one to "
+                f"calculator.py once decided."
             )
         require_known(
             div.country,

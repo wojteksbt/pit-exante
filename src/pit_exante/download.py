@@ -9,6 +9,7 @@ from base64 import b64encode
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 BASE_URL = "https://api-live.exante.eu/md/3.0"
@@ -41,7 +42,7 @@ def fetch_transactions(headers: dict[str, str], account_id: str, offset: int = 0
 
 def fetch_symbol_metadata(headers: dict[str, str], symbol_id: str) -> dict | None:
     """Return the instrument metadata, or None when Exante answers 404 (delisted or renamed)."""
-    url = f"{BASE_URL}/symbols/{symbol_id}"
+    url = f"{BASE_URL}/symbols/{quote(symbol_id, safe='')}"
     try:
         with urlopen(Request(url, headers=headers), timeout=30) as resp:
             return json.loads(resp.read())

@@ -4,6 +4,10 @@ FX is intentionally NOT in EXANTE_TYPE_TO_KIND. Manual currency exchange at
 broker (EUR/USD.E.FX with sum=0 P&L, only commission booked) is handled
 directly in calculator.py — the resulting fee event gets kind=SECURITY because
 it's a broker commission, not a forex derivative trade.
+
+Options, futures and bonds are not in it either: an option's exercise and expiry,
+a future's daily settlement and a bond's accrued interest have no rule here, so
+they stop as unknown types.
 """
 
 from __future__ import annotations
@@ -16,11 +20,8 @@ from .models import (
 
 EXANTE_TYPE_TO_KIND: dict[str, InstrumentKind] = {
     "STOCK": InstrumentKind.SECURITY,
-    "BOND": InstrumentKind.SECURITY,
     "FUND": InstrumentKind.SECURITY,
     "CFD": InstrumentKind.DERIVATIVE,
-    "FUTURE": InstrumentKind.DERIVATIVE,
-    "OPTION": InstrumentKind.DERIVATIVE,
 }
 
 
