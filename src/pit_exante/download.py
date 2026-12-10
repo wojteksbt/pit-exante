@@ -35,7 +35,7 @@ def auth_headers(api_key: str, secret: str) -> dict[str, str]:
 
 def fetch_transactions(headers: dict[str, str], account_id: str, offset: int = 0, limit: int = 1000) -> list:
     url = f"{BASE_URL}/transactions?accountId={account_id}&limit={limit}&offset={offset}&order=ASC"
-    with urlopen(Request(url, headers=headers)) as resp:
+    with urlopen(Request(url, headers=headers), timeout=30) as resp:
         return json.loads(resp.read())
 
 
@@ -43,7 +43,7 @@ def fetch_symbol_metadata(headers: dict[str, str], symbol_id: str) -> dict | Non
     """Return the instrument metadata, or None when Exante answers 404 (delisted or renamed)."""
     url = f"{BASE_URL}/symbols/{symbol_id}"
     try:
-        with urlopen(Request(url, headers=headers)) as resp:
+        with urlopen(Request(url, headers=headers), timeout=30) as resp:
             return json.loads(resp.read())
     except HTTPError as e:
         if e.code == 404:

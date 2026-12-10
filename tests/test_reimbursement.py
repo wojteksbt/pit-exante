@@ -127,8 +127,8 @@ class TestCrossYearReimbursement:
     """Refund 2026 po SELL 2025: PIT-38 2025 nieruszone, PIT-36 2026 ma przychód."""
 
     def test_cross_year_reimbursement_independent_of_2025_pit38(self, tmp_path, stable_nbp_rate):
-        # Standalone REIMBURSEMENT 2026 — minimalna fixture, bez SELL'i
-        # (cykl krótkiej pozycji jest weryfikowany przez full integration, nie tym testem).
+        # A REIMBURSEMENT in 2026 without the trades behind it: the short-sale cycle
+        # is not what this test checks.
         txns = [
             _txn(
                 uuid="reimb-2026",

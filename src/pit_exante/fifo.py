@@ -245,9 +245,8 @@ class FifoEngine:
 
         effective_rate = total_cost_pln / total_cost_original if total_cost_original else nbp_rate
 
-        # Exante assigns 100% of original cost to the new whole shares.
-        # Fractional cash payment is treated as pure income with zero cost basis.
-        # Total P&L across years is identical — only timing differs.
+        # All cost stays with the new whole shares and the fractional cash has cost 0, as the
+        # PitFx statement books it (ADR-0005); the total across years is the same, only the timing differs.
         new_lot = FifoLot(
             date=old_lots[0].date if old_lots else reverse_date,
             quantity=new_quantity,

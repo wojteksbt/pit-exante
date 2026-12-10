@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml/badge.svg)](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml)
 
-**A Polish capital-gains tax calculator for [Exante](https://exante.eu) broker accounts.** It downloads the full transaction history from the Exante API, converts every trade, dividend and fee to PLN at the central-bank (NBP) rate the law prescribes, matches lots FIFO, and writes per-year filing instructions for the PIT-38 return, its PIT/ZG attachments and PIT-36. The broker issues its own tax form (PIT-8C), but it departs from Polish tax law in four places — CFDs, foreign dividends, currency conversions and the exchange rate for the cost of long-held positions — listed below in Polish.
+**A Polish capital-gains tax calculator for [Exante](https://exante.eu) broker accounts.** It downloads the full transaction history from the Exante API, converts every trade, dividend and fee to PLN at the central-bank (NBP) rate the law prescribes, matches lots FIFO, and writes per-year filing instructions for the PIT-38 return, its PIT/ZG attachments and PIT-36. The broker issues its own tax form (PIT-8C), but it does not give everything the return needs: foreign dividends are outside its scope, CFDs appear in it only from 2025, currency conversions come through the API as trades although they are not taxable, and the cost of a long-held position is converted at the NBP rate of the sale day instead of the purchase day — details below in Polish.
 
 ```bash
 uv sync
@@ -43,7 +43,7 @@ Polski kalkulator podatku dla inwestorów korzystających z brokera Exante: dane
 
 ## Dlaczego ten projekt, skoro Exante wystawia PIT-8C?
 
-Raport Exante w formacie PIT-8C ma konkretne rozbieżności z polskimi przepisami. Ten program je adresuje:
+Raport Exante w formacie PIT-8C nie daje wszystkiego, czego wymaga zeznanie, a w jednym punkcie (kurs NBP dla kosztu) liczy inaczej, niż każe ustawa. Ten program to uzupełnia:
 
 1. **CFD.** Program pobiera wszystkie transakcje CFD z API Exante (`symbolType: "CFD"`), liczy FIFO oraz rollovery (swap overnight) i pokazuje je osobno. Za lata do 2024 papiery wartościowe i CFD trafiają razem do PIT-38 sekcji C, wiersz 2 „Inne przychody” (poz. 22-23). Od roku 2025 Exante ujmuje CFD netto w wierszu 3 PIT-8C, razem z akcjami w poz. 35/36, a urząd wstępnie wypełnia nimi PIT-38 wiersz 1 (poz. 20-21) — program drukuje własne wyliczenie do porównania z tym prefillem, wiersz 2 zostaje pusty.
 2. **Dywidendy zagraniczne.** PIT-8C to formularz dla zysków kapitałowych (art. 30b), dywidend (art. 30a) w nim nie ma. Program pobiera z API transakcje DIVIDEND oraz TAX/US TAX (podatek u źródła), grupuje per kraj (USA, Kanada, itd.) i liczy podatek do dopłaty w Polsce z uwzględnieniem art. 30a ust. 9 (odliczenie do wysokości polskiego podatku) — do PIT-38 sekcji G. PIT/ZG dotyczy dochodów z art. 30b, nie dywidend.
@@ -98,6 +98,7 @@ Opcjonalne flagi:
 - `--transactions data/transactions.json` — ścieżka do pliku (default jak wyżej)
 - `--output output` — katalog docelowy (default `output/`)
 - `--symbols`, `--overrides`, `--nbp-cache` — metadane, ręczne `symbolType` i cache kursów NBP; domyślnie `symbols.json`, `symbol_overrides.json` i `nbp_cache.json` obok pliku transakcji
+- `--tax-years` — rok wybrany dla korekty podatku za inny rok podatkowy (ADR-0013); domyślnie `tax_years.json` obok pliku transakcji
 
 ### 3. Sprawdź wyniki
 
@@ -173,7 +174,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Niezaimplementowane scenariusze (fail-fast jeśli wystąpią)
 
-- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
+- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013). Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
 - **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły.

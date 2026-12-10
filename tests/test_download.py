@@ -28,7 +28,7 @@ class _FakeResponse:
 class TestFetchSymbolMetadata:
     def test_returns_parsed_metadata(self, monkeypatch):
         body = json.dumps({"symbolId": "ACME.US", "symbolType": "CFD", "currency": "USD"}).encode()
-        monkeypatch.setattr(download, "urlopen", lambda req: _FakeResponse(body))
+        monkeypatch.setattr(download, "urlopen", lambda req, timeout: _FakeResponse(body))
 
         result = download.fetch_symbol_metadata(HEADERS, "ACME.US")
 
@@ -38,7 +38,7 @@ class TestFetchSymbolMetadata:
     def test_sends_basic_auth(self, monkeypatch):
         seen = {}
 
-        def fake_urlopen(req):
+        def fake_urlopen(req, timeout):
             seen["auth"] = req.get_header("Authorization")
             return _FakeResponse(b"{}")
 
@@ -48,7 +48,7 @@ class TestFetchSymbolMetadata:
         assert seen["auth"] == "Basic a2V5OnNlY3JldA=="
 
     def test_404_returns_none(self, monkeypatch):
-        def fake_urlopen(req):
+        def fake_urlopen(req, timeout):
             raise HTTPError(req.full_url, 404, "Not Found", {}, BytesIO(b""))
 
         monkeypatch.setattr(download, "urlopen", fake_urlopen)
@@ -59,7 +59,7 @@ class TestFetchSymbolMetadata:
 class TestMain:
     def test_missing_credentials_exit_before_any_request(self, tmp_path, monkeypatch):
         monkeypatch.setattr(download.os, "environ", {})
-        monkeypatch.setattr(download, "urlopen", lambda req: pytest.fail("no request expected"))
+        monkeypatch.setattr(download, "urlopen", lambda req, timeout: pytest.fail("no request expected"))
 
         with pytest.raises(SystemExit, match="EXANTE_API_KEY"):
             download.main(["--data-dir", str(tmp_path / "data"), "--env-file", str(tmp_path / "none.env")])
@@ -70,7 +70,7 @@ class TestMain:
         env = tmp_path / ".env"
         env.write_text("EXANTE_API_KEY=k\nEXANTE_SECRET=s\nEXANTE_ACCOUNT=ABC1234\n")
         monkeypatch.setattr(download.os, "environ", {})
-        monkeypatch.setattr(download, "urlopen", lambda req: _FakeResponse(b"[]"))
+        monkeypatch.setattr(download, "urlopen", lambda req, timeout: _FakeResponse(b"[]"))
 
         with pytest.raises(SystemExit, match="0 transactions"):
             download.main(["--data-dir", str(tmp_path / "data"), "--env-file", str(env)])
