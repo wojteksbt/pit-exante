@@ -425,6 +425,25 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
     )
 
 
+def _tax_correction(
+    t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
+) -> DividendEvent:
+    """A tax row with no dividend to attach to; a refund (a positive row) lowers the tax paid."""
+    return DividendEvent(
+        date=_recalculation_date(t, _timestamp_date(t), tax_years),
+        symbol=symbol,
+        account_id=t.account_id,
+        gross_amount=Decimal("0"),
+        gross_amount_pln=Decimal("0"),
+        tax_withheld=-t.sum,
+        tax_withheld_pln=to_pln(-t.sum, nbp_rate),
+        currency=t.currency,
+        nbp_rate=nbp_rate,
+        comment=t.comment or "",
+        country=country,
+    )
+
+
 def _handle_tax_withheld(
     t: Transaction,
     dividend_events: list[DividendEvent],
@@ -476,43 +495,27 @@ def _handle_tax_withheld(
             f"links to no dividend and has no comment naming one."
         )
 
+    us_tax = t.operation_type == "US TAX"
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
-        div_event = DividendEvent(
-            date=_recalculation_date(t, tx_date, tax_years),
-            symbol=_US_TAX_RECALC,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum if t.sum > 0 else tax_amount,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate) if t.sum > 0 else tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment or "",
-            country="US",
-        )
-        dividend_events.append(div_event)
+        if not us_tax:
+            raise ValueError(
+                f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to "
+                f"no dividend and its comment names no paper, so the country that took the tax is unknown."
+            )
+        dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
         return
 
     if symbol not in dividend_txns_by_symbol:
-        if country_of(symbol, t.currency) == "??":
+        country = country_of(symbol, t.currency)
+        if country == "??":
             raise UnknownCountryError(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
-        div_event = DividendEvent(
-            date=_recalculation_date(t, tx_date, tax_years),
-            symbol=_US_TAX_RECALC,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum if t.sum > 0 else tax_amount,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate) if t.sum > 0 else tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment or "",
-            country="US",
-        )
-        dividend_events.append(div_event)
+        if us_tax:
+            dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
+        else:
+            dividend_events.append(_tax_correction(t, symbol, country, nbp_rate, tax_years))
         return
 
     sign_amount = tax_amount if t.sum < 0 else -tax_amount

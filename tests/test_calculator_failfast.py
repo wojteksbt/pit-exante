@@ -646,6 +646,38 @@ class TestRowsTheCalculatorCannotPlaceStop:
             calculator.calculate(path)
 
 
+class TestTaxCorrectionWithoutADividend:
+    def test_correction_for_a_paper_without_dividends_goes_to_that_papers_country(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            _txn(
+                uuid="tax-ca",
+                operationType="TAX",
+                sum="-3.0",
+                asset="CAD",
+                comment="10 shares ExD 2024-01-10 PD 2024-01-15 dividend MAPLE.TMX 5.00 CAD",
+            )
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        assert [(e.symbol, e.country) for e in reports[0].dividend_events] == [("MAPLE.TMX", "CA")]
+
+    def test_correction_naming_no_paper_stops_unless_it_is_us_tax(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="tax-x",
+                operationType="TAX",
+                sum="-3.0",
+                asset="EUR",
+                comment="Withholding tax adjustment",
+            )
+        ]
+        path = _write_run(tmp_path, txns)
+        with pytest.raises(ValueError, match="tax-x.*names no paper"):
+            calculator.calculate(path)
+
+
 DAY_MS = 24 * 3600 * 1000
 
 
