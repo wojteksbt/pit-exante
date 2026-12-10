@@ -28,6 +28,7 @@ from .models import (
     UnknownCurrencyError,
     UnknownInstrumentError,
     YearReport,
+    pit38_tax_due,
     to_pln,
 )
 from .nbp import get_rate, save_cache_if_dirty
@@ -942,10 +943,7 @@ def _aggregate_by_year(
         report.pit38_income = report.papiery_wart_income + report.pochodne_income
         report.pit38_cost = report.papiery_wart_cost + report.pochodne_cost
         report.pit38_profit_loss = report.pit38_income - report.pit38_cost
-        report.pit38_tax = max(
-            Decimal("0"),
-            (report.pit38_profit_loss * TAX_RATE).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
-        )
+        report.pit38_tax = pit38_tax_due(report.pit38_profit_loss)
 
         year_div_events = div_by_year.get(year, [])
         report.dividend_events = year_div_events

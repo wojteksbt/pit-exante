@@ -758,14 +758,31 @@ class TestPit38InstructionsNumericalCorrectness:
             match = re.search(rf"=\s+({_PL_AMOUNT_RE})\s+PLN", chunk)
             assert match is not None, f"Year {year}: total '= X PLN' line missing"
             shown = _pl_to_decimal(match.group(1))
-            # Tool's net = papiery + pochodne (pochodne_net since 2025)
             net = (r.papiery_wart_income + r.pochodne_income) - (r.papiery_wart_cost + r.pochodne_cost)
-            podatek_pap_pre = max(Decimal("0"), net * TAX_RATE)
-            podatek_pap = podatek_pap_pre.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            podstawa = max(Decimal("0"), net).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            podatek_pap = (podstawa * TAX_RATE).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             expected = (podatek_pap + r.dividends_tax_to_pay_pln).quantize(Decimal("0.01"))
             assert shown == expected, f"Year {year}: PODATEK DO ZAPŁATY shown {shown} != computed {expected}"
             verified += 1
         assert verified > 0, "Expected at least one year with PODATEK DO ZAPŁATY summary"
+
+    def test_tax_is_19_percent_of_the_rounded_base(self, all_year_reports):
+        import re
+
+        from pit_exante.report import _pit38_section_d_positions
+
+        verified = 0
+        for year, text, _r in all_year_reports:
+            section = self._instr_section(text)
+            pos_d = _pit38_section_d_positions(year)
+            base = re.search(rf"poz\.\s*{pos_d['podstawa']} \(Podstawa[^\n]*?(\d+) PLN", section)
+            if base is None:
+                continue
+            podstawa = Decimal(base.group(1))
+            podatek = self._extract_pln_after_position(section, pos_d["podatek_dochodu"])
+            assert podatek == podstawa * Decimal("0.19"), f"Year {year}: {podatek} != {podstawa} × 19%"
+            verified += 1
+        assert verified > 0, "Expected at least one year with a taxable base"
 
     def test_section_l_pitzg_count_matches_breakdown(self, all_year_reports):
         """SEKCJA L (Liczba załączników PIT/ZG) == liczba krajów z papierami.
@@ -1393,3 +1410,23 @@ class TestPitZgVsPit38Reconciliation:
         ):
             note = _fee_note_block(generate_year_report(self._report(year, rows)))
             assert "PIT/ZG < |poz." not in note, (year, note)
+
+
+class TestPit38TaxDue:
+    """Art. 63 § 1 Ordynacji: the base is rounded to whole złoty (50 gr and more up), 19% applies to that base."""
+
+    @pytest.mark.parametrize(
+        ("income", "base", "tax"),
+        [
+            (Decimal("1007.60"), Decimal("1008"), Decimal("192")),
+            (Decimal("1007.49"), Decimal("1007"), Decimal("191")),
+            (Decimal("100.50"), Decimal("101"), Decimal("19")),
+            (Decimal("0"), Decimal("0"), Decimal("0")),
+            (Decimal("-250.00"), Decimal("0"), Decimal("0")),
+        ],
+    )
+    def test_base_then_tax(self, income, base, tax):
+        from pit_exante.models import pit38_base, pit38_tax_due
+
+        assert pit38_base(income) == base
+        assert pit38_tax_due(income) == tax

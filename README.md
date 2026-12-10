@@ -176,7 +176,6 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
-- **Reverse split z konsekwencją FIFO** — obecna implementacja waży lots ilością (quantity); poprawne traktowanie wymagałoby ważenia kosztem PLN.
 
 ### Inne
 

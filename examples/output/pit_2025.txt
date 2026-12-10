@@ -174,7 +174,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
     poz. 30 (Straty z lat ubiegłych): puste — patrz uwaga ↓
     poz. 31 (Podstawa, do pełnych zł):  3954 PLN
     poz. 32 (Stawka):                    19%
-    poz. 33 (Podatek 19%):                    751,32 PLN
+    poz. 33 (Podatek 19%):                    751,26 PLN
     poz. 34 (Podatek za granicą art. 30b ust. 5a/5b): 0,00 PLN
     poz. 35 (Podatek należny, do pełnych zł):        751 PLN
 

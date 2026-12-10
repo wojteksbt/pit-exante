@@ -154,6 +154,8 @@ class FifoEngine:
         remaining = abs(quantity)
         income_pln = Decimal("0")
         income_original = Decimal("0")
+        cost_pln = Decimal("0")
+        cost_original = Decimal("0")
         consumed_lots: list[str] = []
 
         while remaining > 0 and queue:
@@ -161,6 +163,8 @@ class FifoEngine:
             qty_used = min(lot.quantity, remaining)
             income_pln += to_pln(qty_used * lot.price_per_unit, lot.nbp_rate)
             income_original += qty_used * lot.price_per_unit
+            cost_pln += to_pln(qty_used * lot.commission_per_unit, lot.nbp_rate)
+            cost_original += qty_used * lot.commission_per_unit
             consumed_lots.append(f"{lot.date}:{qty_used}@{lot.price_per_unit}")
             if lot.quantity <= remaining:
                 remaining -= lot.quantity
@@ -176,8 +180,8 @@ class FifoEngine:
             )
 
         buy_qty = abs(quantity)
-        cost_original = buy_qty * buy_price + abs(commission)
-        cost_pln = to_pln(buy_qty * buy_price, nbp_rate_buy) + to_pln(abs(commission), nbp_rate_buy)
+        cost_original += buy_qty * buy_price + abs(commission)
+        cost_pln += to_pln(buy_qty * buy_price, nbp_rate_buy) + to_pln(abs(commission), nbp_rate_buy)
 
         return TaxEvent(
             date=buy_date,
@@ -239,12 +243,7 @@ class FifoEngine:
 
         events: list[TaxEvent] = []
 
-        if old_lots:
-            weighted_rate = sum(lot.quantity * lot.nbp_rate for lot in old_lots) / sum(
-                lot.quantity for lot in old_lots
-            )
-        else:
-            weighted_rate = nbp_rate
+        effective_rate = total_cost_pln / total_cost_original if total_cost_original else nbp_rate
 
         # Exante assigns 100% of original cost to the new whole shares.
         # Fractional cash payment is treated as pure income with zero cost basis.
@@ -255,7 +254,7 @@ class FifoEngine:
             price_per_unit=total_cost_original / new_quantity,
             currency=currency,
             commission_per_unit=Decimal("0"),
-            nbp_rate=weighted_rate,
+            nbp_rate=effective_rate,
         )
         queue.append(new_lot)
 

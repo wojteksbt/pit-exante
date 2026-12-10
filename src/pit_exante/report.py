@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .country import COUNTRY_FULL_NAME, upo_rate
-from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport
+from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, pit38_base, pit38_tax_due
 
 _PIT38_W18_FIRST_YEAR = 2025
 
@@ -393,9 +393,9 @@ def _render_pit38_filling_instructions(
     if has_events:
         lines.append("▌ SEKCJA D — Obliczenie zobowiązania (art. 30b ust. 1)")
         if razem_pl > 0:
-            podstawa = razem_pl.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            podatek_pre = razem_pl * TAX_RATE
-            podatek = podatek_pre.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            podstawa = pit38_base(razem_pl)
+            podatek_pre = podstawa * TAX_RATE
+            podatek = pit38_tax_due(razem_pl)
             lines.append(f"    poz. {pos_d['straty_lat']} (Straty z lat ubiegłych): puste — patrz uwaga ↓")
             lines.append(f"    poz. {pos_d['podstawa']} (Podstawa, do pełnych zł):  {podstawa} PLN")
             lines.append(f"    poz. {pos_d['stawka']} (Stawka):                    19%")
@@ -434,8 +434,7 @@ def _render_pit38_filling_instructions(
         lines.append("      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)")
         lines.append("")
 
-    _papiery_tax_pre = max(Decimal("0"), razem_pl * TAX_RATE)
-    podatek_papiery = _papiery_tax_pre.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    podatek_papiery = pit38_tax_due(razem_pl)
     podatek_dyw = report.dividends_tax_to_pay_pln
     razem = podatek_papiery + podatek_dyw
     lines.append(f"▌ POZYCJA {pos_total} — PODATEK DO ZAPŁATY")

@@ -305,13 +305,28 @@ class TestShortPosition:
         assert fifo.has_short_position("A", "FX") is True
 
         event = fifo.buy_to_close(
-            "A", "FX", date(2020, 2, 1), Decimal("100"), Decimal("1.08"), "USD", Decimal("2"), Decimal("4.0")
+            "A", "FX", date(2020, 2, 1), Decimal("100"), Decimal("1.08"), "USD", Decimal("3"), Decimal("3.9")
         )
 
-        # Income from short sale: 100 * 1.10 * 4.0 = 440
         assert event.income_pln == Decimal("440.00")
-        # Cost of closing: 100 * 1.08 * 4.0 + 2 * 4.0 = 432 + 8 = 440
-        assert event.cost_pln == Decimal("440.00")
+        assert event.cost_pln == Decimal("421.20") + Decimal("11.70") + Decimal("8.00")
+        assert event.cost_original == Decimal("108") + Decimal("3") + Decimal("2")
+
+    def test_partial_close_carries_its_share_of_the_opening_commission(self):
+        fifo = FifoEngine()
+        fifo.sell_short(
+            "A", "FX", date(2020, 1, 1), Decimal("100"), Decimal("1.10"), "USD", Decimal("5"), Decimal("4.0")
+        )
+
+        first = fifo.buy_to_close(
+            "A", "FX", date(2020, 2, 1), Decimal("40"), Decimal("1.00"), "USD", Decimal("0"), Decimal("4.0")
+        )
+        second = fifo.buy_to_close(
+            "A", "FX", date(2020, 3, 2), Decimal("60"), Decimal("1.00"), "USD", Decimal("0"), Decimal("4.0")
+        )
+
+        assert first.cost_pln == Decimal("160.00") + Decimal("8.00")
+        assert second.cost_pln == Decimal("240.00") + Decimal("12.00")
 
     def test_short_underflow_raises(self):
         fifo = FifoEngine()
@@ -368,6 +383,33 @@ class TestReverseSplit:
         assert events[0].event_type == "fractional_cash"
         assert events[0].income_original == Decimal("23.57")
         assert events[0].cost_original == Decimal("0")  # zero cost per Exante convention
+
+    def test_reverse_split_keeps_the_pln_cost_of_every_lot(self):
+        fifo = FifoEngine()
+        fifo.buy(
+            "A", "TEST", date(2020, 1, 2), Decimal("4"), Decimal("10"), "USD", Decimal("1"), Decimal("4.0")
+        )
+        fifo.buy(
+            "A", "TEST", date(2020, 3, 2), Decimal("2"), Decimal("16"), "USD", Decimal("0"), Decimal("3.5")
+        )
+        pln_cost_of_lots = Decimal("160.00") + Decimal("4.00") + Decimal("112.00")
+
+        fifo.apply_reverse_split(
+            account_id="A",
+            symbol="TEST",
+            reverse_date=date(2021, 6, 14),
+            old_quantity=Decimal("6"),
+            new_quantity=Decimal("2"),
+            fractional_cash=None,
+            currency="USD",
+            nbp_rate=Decimal("3.8"),
+        )
+        event = fifo.sell(
+            "A", "TEST", date(2021, 9, 1), Decimal("2"), Decimal("40"), "USD", Decimal("0"), Decimal("3.8")
+        )
+
+        assert event.cost_pln == pln_cost_of_lots
+        assert event.cost_original == Decimal("73")
 
     def test_reverse_split_no_fractional(self):
         fifo = FifoEngine()

@@ -9,11 +9,20 @@ ZERO = Decimal("0")
 TAX_RATE = Decimal("0.19")
 BARE_CURRENCIES = frozenset({"USD", "EUR", "CAD", "SEK", "PLN"})
 
+_Q0 = Decimal("1")
 _Q2 = Decimal("0.01")
 
 
 def to_pln(amount: Decimal, rate: Decimal) -> Decimal:
     return (amount * rate).quantize(_Q2, rounding=ROUND_HALF_UP)
+
+
+def pit38_base(income: Decimal) -> Decimal:
+    return max(ZERO, income).quantize(_Q0, rounding=ROUND_HALF_UP)
+
+
+def pit38_tax_due(income: Decimal) -> Decimal:
+    return (pit38_base(income) * TAX_RATE).quantize(_Q0, rounding=ROUND_HALF_UP)
 
 
 class TaxCategory(Enum):
