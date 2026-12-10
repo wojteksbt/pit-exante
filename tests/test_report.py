@@ -555,6 +555,13 @@ class TestPitZgAttachments:
             return
         pytest.skip("No year with Canada dividends but no Canada papiery")
 
+    def test_dividend_heading_does_not_send_dividends_to_pit_zg(self, all_year_reports):
+        """PIT/ZG covers income under art. 27, 30b, 30c and 30e, not dividends (art. 30a)."""
+        for year, text, _ in all_year_reports:
+            lines = text.splitlines()
+            i = next(i for i, line in enumerate(lines) if line.startswith(" Dywidendy zagraniczne"))
+            assert "PIT/ZG" not in lines[i + 1], f"Year {year}: {lines[i + 1]!r}"
+
 
 class TestPapieryCountryBreakdown:
     """Helper _papiery_country_breakdown — agregacja per-kraj sprzedaży papierów."""

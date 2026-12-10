@@ -699,7 +699,7 @@ def generate_year_report(
 
     lines.append("═" * 70)
     lines.append(f" Dywidendy zagraniczne — Rok {report.year}")
-    lines.append(" → PIT-38 sekcja G + załącznik PIT/ZG")
+    lines.append(" → PIT-38 sekcja G")
     lines.append("═" * 70)
     lines.append("")
 
