@@ -35,6 +35,8 @@ follows the law over an obvious-but-wrong heuristic — we write an ADR.
 
 ADRs are append-only. To change a decision, write a new ADR that supersedes
 the old one (mark the old one's Status as `Superseded by ADR-NNNN`).
+Factual corrections — a wrong citation, date or reference — are made in
+place.
 
 ## Index
 
@@ -46,3 +48,4 @@ the old one (mark the old one's Status as `Superseded by ADR-NNNN`).
 - [ADR-0006 — Cross-year refund wymaga manual decision](0006-cross-year-refund-manual-decision.md)
 - [ADR-0007 — NBP API jako autorytet (drop kalendarz świąt)](0007-nbp-api-authority.md)
 - [ADR-0008 — Architektura calculator.py (match/case + indeksy + helpers)](0008-calculator-architecture.md)
+- [ADR-0009 — REIMBURSEMENT → PIT-36 inne źródła (art. 20)](0009-reimbursement-other-sources.md)

@@ -57,13 +57,15 @@ Po decyzji użytkownik:
   ale (B) dla dużych — nie ma jednolitej reguły którą można zaimplementować.
 - **Per-period parsing z komentarza Exante** — gdy w comment jest
   "for tax period 2024-Q4", automatycznie księguj do roku z period.
-  Odrzucone na razie: brak rzeczywistych refundów cross-year w danych
-  autora, więc format komentarza nieznany.
+  Odrzucone na razie: w danych autora nie ma zwrotu powiązanego z
+  dywidendą z poprzedniego roku, więc format takiego komentarza jest nieznany.
 
 ## Empirical evidence
 
-- **Brak rzeczywistych cross-year refundów w danych autora** —
-  guard jest forward-defensive
+- **W danych autora nie ma zwrotu powiązanego z dywidendą z poprzedniego
+  roku** — guard jest forward-defensive. Jest za to przeliczenie podatku
+  za poprzedni rok bez powiązanej dywidendy, zaksięgowane w kolejnym roku;
+  ten guard go nie obejmuje
 - **Rozliczenia PitFx** — żaden case cross-year refund w porównanych
   latach
 - Kiedy pojawi się pierwszy refund cross-year, format komentarza będzie

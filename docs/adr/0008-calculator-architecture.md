@@ -37,7 +37,8 @@ registry decoratora. Powody:
   wszystkich kategorii. Audytor podatkowy / ja-za-pół-roku widzi
   exhaustiveness w jednym pliku.
 - **Type-checker friendly** — `match` z `case TaxCategory.X:`
-  pozwala mypy wykryć brakujące kategorie po dodaniu nowej.
+  pozwoliłby type checkerowi (np. mypy) wykryć brakujące kategorie po
+  dodaniu nowej; projekt go nie uruchamia.
 - **Performance jest second order** — koszty są w I/O (NBP) i FIFO
   scan, nie w dispatch.
 
@@ -147,8 +148,9 @@ dałoby tylko parametr-sprawl bez korzyści.
 - Nowi maintainerzy muszą zrozumieć role każdego z 4 indeksów przed
   zmianą `_handle_tax_withheld`. Docstringi w funkcji + ten ADR
   dokumentują ten kontrakt.
-- `match/case` na `TaxCategory` jest **exhaustive** — dodanie nowej
-  kategorii bez nowego case'a będzie złapane przez ruff/mypy.
+- `match/case` na `TaxCategory` jest **exhaustive** w zamyśle — dodanie
+  nowej kategorii bez nowego case'a wykryłby type checker; ruff tego nie
+  sprawdza, a projekt type checkera nie uruchamia.
 - Helper extraction otwiera drogę do unit-testowania pojedynczych
   case'ów w izolacji (passing in fake state dicts), gdyby zaszła
   potrzeba.

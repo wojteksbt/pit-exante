@@ -17,7 +17,7 @@ Pre-2026-04 implementacja używała hand-maintained kalendarza polskich
 - `_is_business_day(d)` — sprawdzenie czy dzień jest roboczy
 - `_previous_business_day(d)` — znajdź poprzedzający dzień roboczy
 
-Problem 1: w 2025 Sejm uchwalił że 24.12 jest świętem (od 2025).
+Problem 1: od 2025 24.12 jest dniem wolnym od pracy.
 Hand-maintained kalendarz wymagał update'u — nie było automatycznego
 sygnału że kod jest stale.
 
