@@ -1,8 +1,4 @@
-"""REIMBURSEMENT (zwrot broker) → PIT-36 inne źródła art. 20 — ADR-0009.
-
-REIMBURSEMENT zawsze ląduje w odrębnej sekcji PIT-36 inne źródła, nie w
-PIT-38: jedna reguła, niezależna od kwoty.
-"""
+"""A broker REIMBURSEMENT is "other sources" income on PIT-36 (art. 20), never PIT-38, whatever the amount (ADR-0009)."""
 
 import json
 from decimal import Decimal
@@ -66,14 +62,11 @@ class TestReimbursementClassification:
         report = reports[0]
         assert report.year == 2026
 
-        # Trafiło do PIT-36 inne źródła, nie do PIT-38
         assert len(report.pit36_inne_zrodla_events) == 1
         assert report.pit36_inne_zrodla_events[0].kind == InstrumentKind.OTHER_SOURCES
         assert report.pit36_inne_zrodla_events[0].event_type == "reimbursement"
-        # 25.00 × 4.0 = 100.00 PLN (synthetic fixture values)
         assert report.pit36_inne_zrodla_income_pln == Decimal("100.00")
 
-        # PIT-38 nietknięte
         assert report.papiery_wart_events == []
         assert report.pochodne_events == []
         assert report.pit38_events == []
@@ -82,7 +75,7 @@ class TestReimbursementClassification:
         assert report.pit38_tax == Decimal("0")
 
     def test_reimbursement_amount_pln_uses_nbp_d_minus_1(self, tmp_path, monkeypatch):
-        """NBP używa daty otrzymania (valueDate / effective_date) z konwencją D-1 (przez get_rate)."""
+        """The rate is looked up for the day the money arrived (valueDate); get_rate steps back to D-1."""
         captured_dates = []
 
         def capturing_rate(currency, transaction_date):
@@ -94,17 +87,11 @@ class TestReimbursementClassification:
         txn_path = _write_run(tmp_path, [_txn()])
         calculate(txn_path)
 
-        # get_rate dostał valueDate=2026-03-24; konwencję D-1 stosuje get_rate
-        # wewnętrznie (verified by test_nbp.py).
         assert ("USD", __import__("datetime").date(2026, 3, 24)) in captured_dates
 
     def test_reimbursement_unsupported_currency_fails_fast(self, tmp_path, stable_nbp_rate, monkeypatch):
-        """REIMBURSEMENT w nieobsługiwanej walucie → ValueError.
-
-        Wiersz gotówkowy ma walutę z BARE_CURRENCIES, więc GBP dostarczyłaby
-        tylko regresja w parserze. Symulujemy ją monkey-patchem, żeby
-        sprawdzić, że strażnik w gałęzi REIMBURSEMENT kalkulatora trzyma.
-        """
+        """A cash row always has a currency from BARE_CURRENCIES, so only a parser regression could
+        deliver GBP; the patch simulates one to check the calculator's own guard."""
         from pit_exante import parser
 
         monkeypatch.setattr(parser, "_derive_currency", lambda *a, **kw: "GBP")
@@ -113,8 +100,6 @@ class TestReimbursementClassification:
             calculate(txn_path)
 
     def test_reimbursement_negative_sum_handled_as_absolute(self, tmp_path, stable_nbp_rate):
-        """Defensive: gdyby kiedyś Exante wystawił REIMBURSEMENT ze znakiem ujemnym
-        (clawback / cancellation refundu), kalkulator nie powinien wybuchnąć."""
         txn_path = _write_run(tmp_path, [_txn(sum="-25.00", uuid="neg-reimb")])
         reports, _ = calculate(txn_path)
         # Booked as income of its absolute value: the calculator does not reinterpret
@@ -124,8 +109,6 @@ class TestReimbursementClassification:
 
 
 class TestCrossYearReimbursement:
-    """Refund 2026 po SELL 2025: PIT-38 2025 nieruszone, PIT-36 2026 ma przychód."""
-
     def test_cross_year_reimbursement_independent_of_2025_pit38(self, tmp_path, stable_nbp_rate):
         # A REIMBURSEMENT in 2026 without the trades behind it: the short-sale cycle
         # is not what this test checks.
@@ -145,7 +128,6 @@ class TestCrossYearReimbursement:
 
         years = {r.year: r for r in reports}
         assert 2026 in years
-        # Tylko rok 2026 (brak SELL'i 2025 w fixture).
         assert years[2026].pit36_inne_zrodla_income_pln == Decimal("100.00")
         assert years[2026].papiery_wart_income == Decimal("0")
         assert years[2026].pochodne_income == Decimal("0")
@@ -157,10 +139,8 @@ class TestReimbursementReporting:
         reports, _ = calculate(txn_path)
         text = generate_year_report(reports[0], all_reports=reports)
 
-        # Sekcja istnieje
         assert "Inne źródła (art. 20 ust. 1)" in text
         assert "PIT-36 sekcja D" in text
-        # Konkretna kwota (synthetic fixture)
         assert "100,00" in text
         assert "kwota wolna" in text.lower()
         assert "docs/adr/0009" in text
@@ -175,11 +155,8 @@ class TestReimbursementReporting:
         assert "100.00" in content
 
     def test_pit38_section_does_not_contain_reimbursement(self, tmp_path, stable_nbp_rate):
-        """REIMBURSEMENT nie wycieka do PIT-38 sekcji C."""
         txn_path = _write_run(tmp_path, [_txn()])
         reports, _ = calculate(txn_path)
         text = generate_year_report(reports[0], all_reports=reports)
-        # Sekcja PIT-38 obecna (bo Suma kontrola się drukuje nawet bez eventów)
-        # ale wewnątrz NIE powinno być reimbursement
         pit38_block = text.split("SUMA PIT-38")[0]
         assert "reimbursement" not in pit38_block.lower()

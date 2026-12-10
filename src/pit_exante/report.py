@@ -12,17 +12,17 @@ _PIT38_W18_FIRST_YEAR = 2025
 
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
-    """Kwota po polsku: przecinek dziesiętny, tysiące oddzielone spacją niełamliwą.
+    """An amount the Polish way: decimal comma, thousands separated by a no-break space.
 
-    NBSP a nie zwykła spacja — utrzymuje wyrównanie kolumn i nie myli
-    parserów CSV / split() (które tnęły po zwykłej spacji).
+    A no-break space keeps the columns aligned and is not split by CSV parsers or split(),
+    which cut at an ordinary space.
     """
     s = f"{amount:>{width},.2f}"
     return s.replace(",", " ").replace(".", ",")
 
 
 def _fmt_orig(amount: Decimal, currency: str, width: int = 12) -> str:
-    """Format decimal in original currency (kropka — format giełdowy)."""
+    """An amount in the original currency, with a decimal point as exchanges print it."""
     return f"{amount:>{width},.2f} {currency}"
 
 
@@ -44,7 +44,7 @@ def _render_event_table(events: list[TaxEvent]) -> list[str]:
 
 
 def _pit38_dividend_positions(year: int) -> tuple[int, int, int]:
-    """PIT-38 sekcja G — numeracja pól (due, do_odliczenia, do_zapłaty)."""
+    """PIT-38 section G field numbers: tax due, tax to deduct, tax to pay."""
     if year >= _PIT38_W18_FIRST_YEAR:
         return 47, 48, 49
     return 45, 46, 47
@@ -57,11 +57,10 @@ def _pit38_total_to_pay_position(year: int) -> int:
 
 
 def _pit38_section_c_positions(year: int) -> dict[str, int]:
-    """PIT-38 sekcja C — numeracja pól wg wariantu formularza.
+    """PIT-38 section C field numbers by form variant.
 
-    Wariant 18 wiersz 1 (poz. 20-21) jest auto-pre-fillowany przez US z PIT-8C
-    cz. D wystawionego przez brokera; tool nie wpisuje tam wartości — tylko
-    porównuje je z własnym wyliczeniem (papiery_wart_*).
+    In variant 18 the tax office prefills row 1 (poz. 20-21) from part D of the broker's PIT-8C;
+    the report enters nothing there, it only compares the prefill with its own securities figure.
     """
     if year >= _PIT38_W18_FIRST_YEAR:
         return {
@@ -87,14 +86,14 @@ def _pit38_section_c_positions(year: int) -> dict[str, int]:
 
 
 def _pit38_section_d_positions(year: int) -> dict[str, int]:
-    """PIT-38 sekcja D (Obliczenie zobowiązania, art. 30b ust. 1) — numeracja.
+    """PIT-38 section D (the tax liability, art. 30b ust. 1) field numbers.
 
-    Zaokrąglenia (te same w obu wariantach):
-    - 'podstawa': pełne zł (po zaokrągleniu)
-    - 'podatek_dochodu': zł, gr (= podstawa × stawka — bez zaokrąglenia)
-    - 'podatek_za_granica': zł, gr
-    - 'podatek_nalezny': pełne zł (po zaokrągleniu)
-    - 'straty_lat': zł, gr
+    Rounding, the same in both variants:
+    - 'podstawa': whole złoty, rounded
+    - 'podatek_dochodu': złoty and grosze (base × rate, not rounded)
+    - 'podatek_za_granica': złoty and grosze
+    - 'podatek_nalezny': whole złoty, rounded
+    - 'straty_lat': złoty and grosze
     """
     base = 30 if year >= _PIT38_W18_FIRST_YEAR else 28
     return {
@@ -114,7 +113,7 @@ def _pit38_pitzg_count_position(year: int) -> int:
 
 
 def _country_full_name(code: str) -> str:
-    """Pełna nazwa kraju do PIT/ZG poz. 6."""
+    """The country's full name for PIT/ZG poz. 6."""
     return COUNTRY_FULL_NAME[code]
 
 
@@ -133,10 +132,10 @@ def _pochodne_header_destination(year: int) -> str:
 def _papiery_country_breakdown(
     report: YearReport,
 ) -> dict[str, tuple[Decimal, Decimal]]:
-    """Przychód i koszt papierów per kraj emitenta, do PIT/ZG.
+    """Income and cost of securities per issuer country, for PIT/ZG.
 
-    Opłaty (event_type=fee) nie mają kraju — sumują się tylko w łącznych
-    papiery_wart_cost. Stąd Σ net po krajach != łączny net (różnica = opłaty).
+    Fees have no country and count only in the total papiery_wart_cost, so the nets per country
+    sum to the total net minus the fees.
     """
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
@@ -185,10 +184,10 @@ def _render_section_c_w17(
     *,
     pos_c: dict[str, int],
 ) -> tuple[list[str], Decimal]:
-    """Sekcja C wariant 17 (rok ≤ 2024): wszystkie zagraniczne dochody w wierszu 2.
+    """Section C in variant 17 (up to 2024): all foreign income in row 2.
 
-    Pochodne sumują się z papierami w jednej linii (PIT-8C
-    od zagranicznego brokera nie istnieje, więc nie ma wiersza 1).
+    Derivatives add up with securities on one line: a foreign broker issued no PIT-8C, so
+    there is no row 1.
     """
     inne_inc = report.papiery_wart_income + report.pochodne_income
     inne_cost = report.papiery_wart_cost + report.pochodne_cost
@@ -453,10 +452,10 @@ def _render_pit38_filling_instructions(
 
 
 def _render_pitzg_attachments(report: YearReport) -> list[str]:
-    """Załączniki PIT/ZG: jeden na kraj sprzedanych papierów, plus kraje z samymi dywidendami jako niewymagane.
+    """PIT/ZG attachments: one per country of securities sold; countries with dividends only are listed as not required.
 
-    Reguła prawna: PIT/ZG wymagany dla art. 27 ust. 8/9/9a, art. 30b ust. 5a/5b/5e/5f,
-    art. 30c ust. 4/5, art. 30e ust. 8/9. NIE wymagany dla art. 30a (dywidendy).
+    PIT/ZG is required for art. 27 ust. 8/9/9a, art. 30b ust. 5a/5b/5e/5f, art. 30c ust. 4/5 and
+    art. 30e ust. 8/9 income, not for dividends (art. 30a).
     """
     lines: list[str] = []
     lines.append("")

@@ -18,13 +18,13 @@ ROOT = Path(__file__).parent.parent
 # Polish locale helpers — mirror src/pit_exante/report.py::_fmt convention.
 # _fmt produces "12 345,67" (NBSP thousand sep, comma decimal sep).
 def _pl_fmt(value) -> str:
-    """Format Decimal jak _fmt w report.py: NBSP tysięczne + przecinek dziesiętny."""
+    """Format a Decimal as report.py's _fmt does: NBSP thousands separator, decimal comma."""
     s = f"{value:,.2f}"
     return s.replace(",", "\xa0").replace(".", ",")
 
 
 def _pl_to_decimal(s: str) -> Decimal:
-    """Odwrotność _pl_fmt: '12 345,67' / '12\\xa0345,67' → Decimal('12345.67')."""
+    """Inverse of _pl_fmt: '12 345,67' / '12\\xa0345,67' → Decimal('12345.67')."""
     return Decimal(s.replace("\xa0", "").replace(" ", "").replace(",", "."))
 
 
@@ -61,26 +61,24 @@ class TestSectionHeaders:
 
 
 class TestPIT38Labels:
-    """PIT-38 sekcja C — year-aware mapowanie:
+    """PIT-38 section C depends on the year:
 
-    Wariant 17 (rok ≤ 2024): zagr. broker bez PIT-8C → wiersz 2 'Inne przychody' (poz. 22-23).
-    Wariant 18 (rok ≥ 2025): broker (Exante = Cypr) wystawia PIT-8C → wiersz 1 (poz. 20-21,
-    wstępnie wypełnione przez KAS).
+    variant 17 (up to 2024): a foreign broker issues no PIT-8C → row 2 'Inne przychody' (poz. 22-23);
+    variant 18 (from 2025): the broker (Exante, Cyprus) issues a PIT-8C → row 1 (poz. 20-21,
+    prefilled by the tax office).
     """
 
     def test_papiery_header_year_aware_w18(self, report_2025):
-        # 2025 = wariant 18 → wiersz 1 + poz. 20-21 (pre-fill)
         text, _ = report_2025
         idx = text.find("Papiery wartościowe")
         assert idx != -1
         section_header = text[idx : idx + 200]
         assert "wiersz 1" in section_header, (
-            "Wariant 18: papiery → PIT-8C poz. 35/36 → PIT-38 wiersz 1 (poz. 20-21)"
+            "Variant 18: securities → PIT-8C poz. 35/36 → PIT-38 row 1 (poz. 20-21)"
         )
         assert "poz. 20-21" in section_header
 
     def test_papiery_header_year_aware_w17(self, all_year_reports):
-        # Wariant 17 (rok ≤ 2024): papiery → wiersz 2 (poz. 22-23)
         for year, text, _r in all_year_reports:
             if year >= 2025:
                 continue
@@ -97,7 +95,7 @@ class TestPIT38Labels:
         idx = text.find("Instrumenty pochodne")
         assert idx != -1
         section_header = text[idx : idx + 200]
-        # Wariant 18: CFD ujęte w PIT-8C poz. 35/36 razem z papierami
+        # Variant 18: the broker's PIT-8C puts CFDs in poz. 35/36 together with securities
         assert "PIT-8C poz. 35/36" in section_header
         assert "broker łączy CFD i akcje" in section_header
 
@@ -114,11 +112,9 @@ class TestPIT38Labels:
         pytest.skip("No w17 year")
 
     def test_no_legacy_pit8c_position_references_in_section_headers(self, report_2025):
-        """Guardrail: stare etykiety 'PIT-8C poz. 23-24' / 'poz. 27-28' były błędne.
-        Dla zagranicznego brokera nie mamy PIT-8C w ogóle — referencje do jego
-        pozycji wprowadzają w błąd."""
+        """The old labels 'PIT-8C poz. 23-24' / 'poz. 27-28' were wrong: a foreign broker
+        issued no PIT-8C, so pointing at its fields misleads."""
         text, _ = report_2025
-        # Nagłówki sekcji obu (papiery + pochodne) — pierwsze 250 znaków po headerze
         for header in ("Papiery wartościowe", "Instrumenty pochodne"):
             idx = text.find(header)
             if idx == -1:
@@ -165,8 +161,7 @@ class TestCfdInPochodneSection:
 
 
 class TestPerRowDeductSumsToCountryAggregate:
-    """Guardrail: suma kolumny "Do odliczenia" per kraj musi równać się
-    aggregate `cd.tax_to_deduct_pln` (= wartość filingowa).
+    """The "Do odliczenia" column of each country sums to `cd.tax_to_deduct_pln`, the amount filed.
 
     Per-row display used to clamp every row to the cap while the country
     total skipped the cap when WHT ≤ UPO+0.1pp, so the column summed to a
@@ -174,11 +169,10 @@ class TestPerRowDeductSumsToCountryAggregate:
     """
 
     def _parse_country_table_deducts(self, text: str, country_name: str) -> list[Decimal]:
-        """Wyciągnij wartości z ostatniej kolumny (Do odliczenia) z tabeli kraju."""
+        """Amounts in the last column ("Do odliczenia") of a country's table."""
         idx = text.find(f"Kraj: {country_name}")
         if idx == -1:
             return []
-        # Sekcja kończy się następnym "Kraj:" albo końcem
         end = text.find("Kraj:", idx + 1)
         if end == -1:
             end = len(text)
@@ -186,9 +180,7 @@ class TestPerRowDeductSumsToCountryAggregate:
         deducts: list[Decimal] = []
         for line in section.splitlines():
             line = line.strip()
-            # Wiersze danych zaczynają się od daty YYYY-MM-DD
             if len(line) >= 10 and line[:4].isdigit() and line[4] == "-":
-                # Ostatnia liczba w linii to "Do odliczenia"
                 tokens = line.split()
                 deducts.append(_pl_to_decimal(tokens[-1]))
         return deducts
@@ -201,7 +193,7 @@ class TestPerRowDeductSumsToCountryAggregate:
         per_row_sum = sum(rows, Decimal("0"))
         assert per_row_sum == cd.tax_to_deduct_pln, (
             f"Per-row sum {per_row_sum} != country aggregate {cd.tax_to_deduct_pln}. "
-            f"Display branch (cap clamp vs no-cap) musi być spójny z calculator."
+            f"The per-row display (capped or not) must follow the calculator."
         )
 
     def test_canada_per_row_sum_equals_aggregate(self, report_2025):
@@ -262,7 +254,7 @@ class TestPerRowDeductSumsAllYears:
 
 
 class TestPit38DividendPositions:
-    """Numeracja pól PIT-38 sekcja G — przesunięcie o 2 od 2025 r."""
+    """PIT-38 section G field numbers, shifted by 2 from 2025."""
 
     def test_2020_uses_legacy_numbering(self):
         from pit_exante.report import _pit38_dividend_positions
@@ -402,7 +394,7 @@ class TestPit38PitZGCountPosition:
 
 
 class TestPit38FillingInstructions:
-    """Konkretne pole-po-polu instrukcje wypełnienia PIT-38."""
+    """Field-by-field instructions for filling in PIT-38."""
 
     def test_section_header_present(self, report_2025):
         text, _ = report_2025
@@ -416,8 +408,7 @@ class TestPit38FillingInstructions:
         assert "poz. 6" in instr
 
     def test_specifies_papiery_positions_22_23(self, report_2025):
-        # 2025 (w18 compare-with-prefill): wiersz 2 (poz. 22-23) is referenced
-        # but instructed to remain empty (broker covered CFDs in PIT-8C wiersz 3).
+        # From 2025 row 2 (poz. 22-23) is named but left empty: the broker's PIT-8C covers CFDs in its row 3.
         text, r = report_2025
         if not r.papiery_wart_events:
             pytest.skip("No papiery wart events in 2025")
@@ -434,11 +425,11 @@ class TestPit38FillingInstructions:
         instr = text[idx:]
         assert "SEKCJA L" in instr
         expected_pos = _pit38_pitzg_count_position(r.year)
-        assert f"poz. {expected_pos}" in instr  # 69 (w17) lub 72 (w18)
+        assert f"poz. {expected_pos}" in instr
         assert "PIT/ZG" in instr
 
     def test_specifies_pit38_total_to_pay_position(self, report_2025):
-        """PODATEK DO ZAPŁATY total: poz. 49 (2024) lub poz. 51 (2025+ shift)."""
+        """The PODATEK DO ZAPŁATY total: poz. 49 up to 2024, poz. 51 from 2025."""
         from pit_exante.report import _pit38_total_to_pay_position
 
         text, r = report_2025
@@ -448,23 +439,23 @@ class TestPit38FillingInstructions:
         assert f"POZYCJA {expected_pos} — PODATEK DO ZAPŁATY" in instr
 
     def test_2024_uses_legacy_dividend_position_47(self, all_year_reports):
-        """Rok 2024 → poz. 47 dla "Różnica do zapłaty" (legacy)."""
+        """2024 puts the dividend "Różnica do zapłaty" in poz. 47."""
         for year, text, r in all_year_reports:
             if year != 2024 or r.dividends_income_pln <= 0:
                 continue
             idx = text.find("INSTRUKCJA WYPEŁNIENIA PIT-38")
             instr = text[idx:]
-            assert "poz. 47" in instr, "2024 should reference poz. 47 (dywidendy)"
+            assert "poz. 47" in instr, "2024 should reference poz. 47 (dividends)"
             return
-        pytest.skip("No 2024 report with dywidendy")
+        pytest.skip("No 2024 report with dividends")
 
 
 class TestPit38Wariant18CompareWithPrefill:
-    """Wariant 18 (rok ≥ 2025) — tryb compare-with-prefill.
+    """Variant 18 (from 2025): compare with the prefill.
 
-    US auto-pre-fillsuje poz. 20-21 z PIT-8C broker'a; tool drukuje swoje
-    obliczenie papiery wartościowe jako referencję, instruuje zostawić
-    wiersz 2 (poz. 22-23) puste. Sekcja D na poz. 31-35, L na poz. 72.
+    The tax office prefills poz. 20-21 from the broker's PIT-8C; the report prints its own
+    securities figure for comparison and says to leave row 2 (poz. 22-23) empty. Section D
+    is at poz. 31-35, section L at poz. 72.
     """
 
     def test_wiersz_1_compare_block_present(self, all_year_reports):
@@ -477,7 +468,7 @@ class TestPit38Wariant18CompareWithPrefill:
             assert "Wyliczenie kalkulatora (papiery wartościowe):" in instr
             assert "KAS wstępnie wypełnia" in instr
             return
-        pytest.skip("No w18 year with sekcja C")
+        pytest.skip("No variant-18 year with section C")
 
     def test_wiersz_2_zostaw_puste(self, all_year_reports):
         for year, text, r in all_year_reports:
@@ -488,7 +479,7 @@ class TestPit38Wariant18CompareWithPrefill:
             assert "Wiersz 2 'Inne przychody' (poz. 22-23)" in instr
             assert "Zostaw puste" in instr
             return
-        pytest.skip("No w18 year with sekcja C")
+        pytest.skip("No variant-18 year with section C")
 
     def test_wiersz_4_razem_pre_fill(self, all_year_reports):
         for year, text, r in all_year_reports:
@@ -499,10 +490,10 @@ class TestPit38Wariant18CompareWithPrefill:
             assert "Wiersz 4 'Razem' (poz. 26-29)" in instr
             assert "Pole wstępnie wypełnione = wiersz 1" in instr
             return
-        pytest.skip("No w18 year with sekcja C")
+        pytest.skip("No variant-18 year with section C")
 
     def test_section_d_at_poz_31_35(self, all_year_reports):
-        """Wariant 18: sekcja D shifted +2 → 31 (Podstawa) … 35 (Należny)."""
+        """Variant 18: section D shifted by 2, from poz. 31 (Podstawa) to 35 (Należny)."""
         for year, text, r in all_year_reports:
             if year < 2025 or not (r.papiery_wart_events or r.pochodne_events):
                 continue
@@ -513,31 +504,31 @@ class TestPit38Wariant18CompareWithPrefill:
             assert "poz. 29 (Podstawa" not in instr
             assert "poz. 30-33:" not in instr
             return
-        pytest.skip("No w18 year with sekcja C")
+        pytest.skip("No variant-18 year with section C")
 
 
 class TestPitZgAttachments:
-    """Per-kraj rekomendacje załączników PIT/ZG (lista + uzasadnienia)."""
+    """PIT/ZG attachments per country, with the reason for each."""
 
     def test_section_header_present(self, report_2025):
         text, _ = report_2025
         assert "ZAŁĄCZNIKI PIT/ZG" in text
 
     def test_country_with_papiery_marked_required(self, all_year_reports):
-        """Kraj z faktycznymi sprzedażami papierów (US exchanges) → WYMAGANY."""
+        """A country with sales of securities (US exchanges) → WYMAGANY."""
         for year, text, r in all_year_reports:
             us_sales = [e for e in r.papiery_wart_events if e.income_pln > 0 and e.country == "US"]
             if not us_sales:
                 continue
             idx = text.find("ZAŁĄCZNIKI PIT/ZG")
             section = text[idx:]
-            assert "STANY ZJEDNOCZONE AMERYKI" in section, f"Year {year}: USA powinno być w PIT/ZG"
-            assert "WYMAGANY" in section, f"Year {year}: oznaczenie WYMAGANY brak"
+            assert "STANY ZJEDNOCZONE AMERYKI" in section, f"Year {year}: no PIT/ZG for the USA"
+            assert "WYMAGANY" in section, f"Year {year}: no WYMAGANY mark"
             return
         pytest.skip("No year with US papiery sales")
 
     def test_dividend_only_country_marked_not_required(self, all_year_reports):
-        """Kraj wyłącznie z dywidendami (bez papierów) → NIE WYMAGANY."""
+        """A country with dividends only, no sales of securities → NIE WYMAGANY."""
         for year, text, r in all_year_reports:
             if "CA" not in r.dividends_by_country:
                 continue
@@ -549,9 +540,7 @@ class TestPitZgAttachments:
             ca_idx = section.find("KANADA")
             assert ca_idx != -1, f"Year {year}: KANADA missing from PIT/ZG section"
             window = section[ca_idx : ca_idx + 200]
-            assert "NIE WYMAGANY" in window, (
-                f"Year {year}: KANADA z samymi dywidendami powinna być NIE WYMAGANA"
-            )
+            assert "NIE WYMAGANY" in window, f"Year {year}: Canada with dividends only should be NIE WYMAGANY"
             return
         pytest.skip("No year with Canada dividends but no Canada papiery")
 
@@ -564,7 +553,7 @@ class TestPitZgAttachments:
 
 
 class TestPapieryCountryBreakdown:
-    """Helper _papiery_country_breakdown — agregacja per-kraj sprzedaży papierów."""
+    """_papiery_country_breakdown: sales of securities per country."""
 
     def test_breakdown_excludes_fees(self, report_2025):
         from pit_exante.report import _papiery_country_breakdown
@@ -580,7 +569,7 @@ class TestPapieryCountryBreakdown:
             Decimal("0"),
         )
         assert breakdown_income_total == sale_income_total, (
-            "Σ przychodów per-kraj musi == Σ przychodów ze sprzedaży (bez fees)"
+            "Income per country must sum to the income from sales (fees excluded)"
         )
 
     def test_us_present_when_us_exchanges_traded(self, report_2025):
@@ -625,12 +614,8 @@ class TestPapieryCountryBreakdown:
 
 
 class TestPit38InstructionsNumericalCorrectness:
-    """Wartości pokazywane w 'INSTRUKCJA WYPEŁNIENIA PIT-38' MUSZĄ matchować
-    underlying YearReport. To ta sekcja mówi userowi 'wpisz X w komórkę Y' —
-    jeśli X jest złe, user wpisze złą liczbę do faktycznego PIT-38.
-
-    Presence tests (TestPit38FillingInstructions) sprawdzają tylko że labele są.
-    Te testy parsują WARTOŚCI obok pozycji i porównują z calculator output.
+    """The amounts in 'INSTRUKCJA WYPEŁNIENIA PIT-38' match the YearReport: this section tells the
+    user what to type into each field, so a wrong amount here goes straight into the return.
     """
 
     @staticmethod
@@ -642,12 +627,10 @@ class TestPit38InstructionsNumericalCorrectness:
 
     @staticmethod
     def _extract_pln_after_position(section: str, position_num: int) -> Decimal | None:
-        """Wyciągnij wartość PLN z linii 'poz. N (...): X PLN'.
+        """The PLN amount on the first line 'poz. N (...): X PLN'.
 
-        Pierwsze wystąpienie — dla pozycji występujących wielokrotnie (jak poz. 49
-        w 2025+: raz w sekcji G dla dywidend, raz w 'POZYCJA 49 — PODATEK DO ZAPŁATY')
-        zwraca tę z dywidend. Tylko ta linia ma 'PLN' bezpośrednio po wartości; linia
-        'POZYCJA … — PODATEK DO ZAPŁATY' ma 'zł' i ' PLN' jest dopiero w następnej linii bez 'poz.'.
+        A field named twice, such as poz. 49 from 2025 (section G and 'POZYCJA 49 — PODATEK DO
+        ZAPŁATY'), yields the dividend one: only its line has 'PLN' right after the amount.
         """
         import re
 
@@ -658,8 +641,7 @@ class TestPit38InstructionsNumericalCorrectness:
         return _pl_to_decimal(match.group(1))
 
     def test_poz_22_w17_matches_combined_inne_income(self, all_year_reports):
-        # Wariant 17 (rok ≤ 2024): poz. 22 = papiery + pochodne combined.
-        # Wariant 18 nie wpisuje wartości do poz. 22 (compare-with-prefill).
+        # From 2025 (variant 18) poz. 22 stays empty.
         verified = 0
         for year, text, r in all_year_reports:
             if year >= 2025:
@@ -673,7 +655,7 @@ class TestPit38InstructionsNumericalCorrectness:
             assert value == expected, f"Year {year}: poz. 22 shown {value} != combined {expected}"
             verified += 1
         if verified == 0:
-            pytest.skip("No w17 year with sekcja C")
+            pytest.skip("No variant-17 year with section C")
 
     def test_poz_23_w17_matches_combined_inne_cost(self, all_year_reports):
         verified = 0
@@ -689,11 +671,11 @@ class TestPit38InstructionsNumericalCorrectness:
             assert value == expected, f"Year {year}: poz. 23 shown {value} != combined {expected}"
             verified += 1
         if verified == 0:
-            pytest.skip("No w17 year with sekcja C")
+            pytest.skip("No variant-17 year with section C")
 
     def test_strata_position_matches_abs_when_loss_w17(self, all_year_reports):
-        """w17: strata netto → poz. 27 = wartość bezwzględna. w18 nie pokazuje
-        wartości w razem (Pre-fill = wiersz 1)."""
+        """Up to 2024 a net loss is shown in poz. 27 as an absolute value; from 2025 the 'Razem'
+        row is the prefill and shows no amount."""
         from pit_exante.report import _pit38_section_c_positions
 
         for year, text, r in all_year_reports:
@@ -715,8 +697,7 @@ class TestPit38InstructionsNumericalCorrectness:
             )
 
     def test_dividend_to_pay_position_matches_report(self, all_year_reports):
-        """poz. 47 (2024) lub 49 (2025+) wartość 'Różnica do zapłaty' ==
-        report.dividends_tax_to_pay_pln."""
+        """'Różnica do zapłaty' in poz. 47 (up to 2024) or 49 (from 2025) is dividends_tax_to_pay_pln."""
         from pit_exante.report import _pit38_dividend_positions
 
         verified = 0
@@ -736,7 +717,7 @@ class TestPit38InstructionsNumericalCorrectness:
             pytest.skip("No years with dividends")
 
     def test_podatek_do_zaplaty_total_sums_correctly(self, all_year_reports):
-        """'POZYCJA N — PODATEK DO ZAPŁATY' — końcowa kwota = poz. nalezny + dyw."""
+        """'POZYCJA N — PODATEK DO ZAPŁATY' is the tax on securities plus the dividend tax to pay."""
         import re
         from decimal import ROUND_HALF_UP
 
@@ -781,9 +762,7 @@ class TestPit38InstructionsNumericalCorrectness:
         assert verified > 0, "Expected at least one year with a taxable base"
 
     def test_section_l_pitzg_count_matches_breakdown(self, all_year_reports):
-        """SEKCJA L (Liczba załączników PIT/ZG) == liczba krajów z papierami.
-        Wariant 17: poz. 69. Wariant 18: poz. 72. Pozycja przez helper.
-        """
+        """SEKCJA L (Liczba załączników PIT/ZG) is the number of countries with sales of securities."""
         import re
 
         from pit_exante.report import _papiery_country_breakdown, _pit38_pitzg_count_position
@@ -801,7 +780,7 @@ class TestPit38InstructionsNumericalCorrectness:
 
 
 class TestPitZgNumericalCorrectness:
-    """Wartości w 'ZAŁĄCZNIKI PIT/ZG' MUSZĄ matchować _papiery_country_breakdown."""
+    """The amounts in 'ZAŁĄCZNIKI PIT/ZG' match _papiery_country_breakdown."""
 
     @staticmethod
     def _pitzg_section(text: str) -> str:
@@ -811,7 +790,7 @@ class TestPitZgNumericalCorrectness:
 
     @staticmethod
     def _country_block(section: str, country_full_name: str) -> str | None:
-        """Wytnij blok jednego kraju (od jego nagłówka do następnego ▌ lub końca)."""
+        """One country's block, from its heading to the next ▌ or the end."""
         idx = section.find(country_full_name)
         if idx == -1:
             return None
@@ -819,7 +798,7 @@ class TestPitZgNumericalCorrectness:
         return section[idx:end] if end != -1 else section[idx:]
 
     def test_pitzg_poz_29_matches_country_breakdown(self, all_year_reports):
-        """Każdy WYMAGANY PIT/ZG: poz. 29 (Dochód) == max(0, breakdown[kraj].net)."""
+        """Each WYMAGANY PIT/ZG: poz. 29 (Dochód) is max(0, the country's net)."""
         import re
 
         from pit_exante.report import _country_full_name, _papiery_country_breakdown
@@ -844,13 +823,8 @@ class TestPitZgNumericalCorrectness:
         assert verified > 0, "Expected at least one country with PIT/ZG breakdown"
 
     def test_per_country_breakdown_plus_fees_equals_papiery_section_c(self, all_year_reports):
-        """Cross-section invariant:
-            Σ (per-country net z _papiery_country_breakdown) - opłaty fee
-            = papiery_wart_income - papiery_wart_cost (PIT-38 sekcja C wiersz 2 net)
-
-        Czemu '-fees': breakdown wyklucza zdarzenia fee (income=0). Łączny papiery
-        koszt zawiera fees. Stąd różnica = fees.
-        """
+        """The per-country nets minus fees equal the securities net of section C: the breakdown
+        leaves out fee events, which the securities cost includes."""
         from pit_exante.report import _papiery_country_breakdown
 
         for year, _, r in all_year_reports:
@@ -868,15 +842,14 @@ class TestPitZgNumericalCorrectness:
             actual = sum_per_country - fee_costs
             expected = r.papiery_wart_income - r.papiery_wart_cost
             assert actual == expected, (
-                f"Year {year}: Σ per-kraj {sum_per_country} - opłaty {fee_costs} = "
+                f"Year {year}: Σ per country {sum_per_country} - fees {fee_costs} = "
                 f"{actual}, expected {expected}"
             )
 
 
 class TestQuantizeUsesHalfUp:
-    """report.py musi używać ROUND_HALF_UP w każdym quantize() — Python
-    domyślnie używa HALF_EVEN (banker's rounding), co dla wartości .005 daje
-    wyniki różne od calculator.py i powoduje display ≠ aggregate.
+    """Every quantize() in report.py rounds half up, as calculator.py does; Python's default,
+    HALF_EVEN, rounds .005 differently, and the displayed amounts would drift from the totals.
     """
 
     def test_python_default_quantize_is_half_even(self):
@@ -888,8 +861,6 @@ class TestQuantizeUsesHalfUp:
         assert Decimal("2.845").quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == Decimal("2.85")
 
     def test_report_py_source_has_no_quantize_without_explicit_rounding(self):
-        # Static guardrail: każdy quantize() w report.py musi mieć explicit
-        # rounding=ROUND_HALF_UP. AST-based — odporne na ruff format / wrapy.
         import ast
 
         report_path = ROOT / "src" / "pit_exante" / "report.py"
@@ -904,15 +875,11 @@ class TestQuantizeUsesHalfUp:
                 kw.arg == "rounding" and isinstance(kw.value, ast.Name) and kw.value.id == "ROUND_HALF_UP"
                 for kw in node.keywords
             )
-            # Także akceptuj pozycyjne ROUND_HALF_UP jako 2. argument.
             if not has_round_half_up and len(node.args) >= 2:
                 arg = node.args[1]
                 if isinstance(arg, ast.Name) and arg.id == "ROUND_HALF_UP":
                     has_round_half_up = True
-            assert has_round_half_up, (
-                f"report.py:{node.lineno}: quantize() bez explicit rounding=ROUND_HALF_UP — "
-                f"Python default HALF_EVEN różni się od calculator's HALF_UP dla wartości .005."
-            )
+            assert has_round_half_up, f"report.py:{node.lineno}: quantize() without rounding=ROUND_HALF_UP"
 
 
 class TestCsvOutput:
@@ -956,9 +923,7 @@ class TestCsvOutput:
         assert len(rows) == expected_count, f"CSV row count {len(rows)} != events {expected_count}"
 
     def test_pit38_income_sum_per_year_matches_year_report(self, csv_text):
-        # Filter rows by Typ ∉ {"dividend", "reimbursement"}, sum Przychód PLN per Rok,
-        # compare to r.pit38_income. "reimbursement" trafia do PIT-36 (ADR-0009),
-        # nie do PIT-38, więc musi być wykluczony z tego sumowania.
+        # A reimbursement is PIT-36 income (ADR-0009), so it is left out with the dividends.
         text, reports = csv_text
         reader = csv.reader(io.StringIO(text))
         next(reader)
@@ -977,8 +942,6 @@ class TestCsvOutput:
             )
 
     def test_pit36_income_sum_per_year_matches_year_report(self, csv_text):
-        # Komplementarny test do test_pit38_income_sum_per_year_matches_year_report:
-        # Σ "reimbursement" w CSV == r.pit36_inne_zrodla_income_pln per rok.
         text, reports = csv_text
         reader = csv.reader(io.StringIO(text))
         next(reader)
@@ -1005,16 +968,14 @@ class TestCsvOutput:
 
 
 class TestLossCarryforwardNote:
-    """Nota o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
-
-    Wbudowana w sekcji D — Branch A dla strat (zwiększa pulę przyszłą),
-    Branch B dla zysków (lista propozycji 50%/rok), break-even pomijany.
+    """The note on losses from earlier years (art. 9 ust. 3 / ust. 6) in section D: a loss year adds
+    to the pool for later years, a profit year lists the proposed deductions (50% a year), and a
+    break-even year prints nothing.
     """
 
     @staticmethod
     def _make_report(year: int, profit_loss: Decimal) -> YearReport:  # noqa: F821
-        """Minimalny YearReport: jeden TaxEvent + ustawione totale, wystarczy
-        do wymuszenia renderingu sekcji C i D w generate_year_report."""
+        """The smallest YearReport that renders sections C and D: one event and the totals."""
         from datetime import date as _date
 
         from pit_exante.models import InstrumentKind, TaxEvent, YearReport
@@ -1092,11 +1053,8 @@ class TestLossCarryforwardNote:
         assert "dochód za ten rok (6 640,26 PLN)" in text
 
     def test_proposals_capped_by_current_year_income_message(self):
-        """Even if prior loss/2 > current dochód, note must cite the cap.
-
-        Strata 1000 (max 500/rok), dochód 50 → propozycja sumaryczna 500
-        ALE displayowane z constraint "≤ dochód za ten rok (50,00 PLN)".
-        """
+        """When half the earlier loss exceeds this year's income, the note cites the cap:
+        a loss of 1000 proposes 500, shown with "≤ dochód za ten rok (50,00 PLN)"."""
         from pit_exante.report import _render_loss_carryforward_note
 
         r_loss = self._make_report(2023, Decimal("-1000.00"))
