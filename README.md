@@ -179,12 +179,13 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
 - **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły.
 - **Podatek u źródła bez dywidendy** — wiersz `TAX`/`US TAX`, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza albo dodatkowy podatek bez dywidendy z tego dnia) — fail-fast.
+- **Opcje, futures, obligacje** (`symbolType` `OPTION`, `FUTURE`, `BOND`) — fail-fast jako nieznany typ: wykonanie i wygaśnięcie opcji, dzienne rozliczenie futures i narosłe odsetki obligacji nie mają w kalkulatorze reguły.
 
 ### Inne
 
 - Program zakłada jedną walutę rozliczenia per instrument (derivowaną z exchange suffix lub `asset`). Egzotyczne instrumenty wielowalutowe nie są wspierane.
 - Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `data/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
-- Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Opcje, futures, obligacje, dywidendy z innych krajów nie były weryfikowane.
+- Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Dywidendy z innych krajów nie były weryfikowane.
 - **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Cache jest persistowany na końcu udanego przebiegu kalkulatora.
 
 ## Licencja

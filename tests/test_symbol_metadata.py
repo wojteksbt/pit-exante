@@ -44,6 +44,11 @@ class TestClassify:
             classify("MYSTERY.X", _SYMBOLS, _OVERRIDES)
         assert "WEIRD_TYPE" in str(exc.value)
 
+    @pytest.mark.parametrize("symbol_type", ["OPTION", "FUTURE", "BOND"])
+    def test_types_without_a_rule_of_their_own_raise(self, symbol_type):
+        with pytest.raises(UnknownTypeError, match=symbol_type):
+            classify("X", {"X": {"symbolType": symbol_type}}, {})
+
     def test_override_used_when_404(self):
         # DELISTED.ARCA not in _SYMBOLS but in _OVERRIDES
         assert classify("DELISTED.ARCA", _SYMBOLS, _OVERRIDES) == InstrumentKind.SECURITY

@@ -62,8 +62,8 @@ class UnknownCurrencyError(ValueError):
 class UnknownTypeError(ValueError):
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
-            f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. "
-            f"Add to EXANTE_TYPE_TO_KIND in symbol_metadata.py."
+            f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. Decide how the instrument "
+            f"is taxed, then add its type to EXANTE_TYPE_TO_KIND in symbol_metadata.py."
         )
         self.symbol_type = symbol_type
         self.symbol_id = symbol_id
