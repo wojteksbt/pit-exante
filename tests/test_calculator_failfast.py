@@ -1,4 +1,4 @@
-"""Fail-fast guards for tax anomalies (ADR-0002): over-refund, unknown country, cross-year refund, CFD dividend, unknown instrument."""
+"""The guards of ADR-0010: rows the calculator cannot book with certainty stop it."""
 
 import json
 from datetime import UTC, date
@@ -451,7 +451,7 @@ class TestTimezoneYearBoundary:
 
 class TestReverseSplitOrchestration:
     """End-to-end CORPORATE ACTION processing: the removal, addition and cash
-    legs of one symbol are grouped together; the reverse split is applied to
+    legs of one corporate action are paired; the reverse split is applied to
     FIFO and the cash for the fraction is booked as a SECURITY sale.
     """
 

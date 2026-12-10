@@ -148,7 +148,7 @@ class DividendEvent:
 class CountryDividend:
     country: str
     income_pln: Decimal = Decimal("0")
-    tax_paid_pln: Decimal = Decimal("0")  # WHT faktycznie zapłacony za granicą
+    tax_paid_pln: Decimal = Decimal("0")  # withheld abroad, before the treaty cap
     tax_due_pln: Decimal = Decimal("0")
     tax_to_deduct_pln: Decimal = Decimal("0")
     events: list[DividendEvent] = field(default_factory=list)

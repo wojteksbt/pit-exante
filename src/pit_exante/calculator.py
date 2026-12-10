@@ -155,7 +155,7 @@ def _build_execution_date_map(transactions: list[Transaction]) -> dict[str, date
     """Execution date per order.
 
     Exante COMMISSION valueDate is the trade execution date (T+0),
-    while TRADE valueDate is the settlement date (T+2 for US stocks).
+    while TRADE valueDate is the settlement date, a day or more later.
     """
     exec_dates: dict[str, date] = {}
     for t in transactions:
@@ -564,20 +564,15 @@ def _handle_tax_withheld(
     if parent_div is not None:
         if parent_div.date.year < tx_date.year:
             raise ValueError(
-                f"Refund cross-year detected: {t.sum} {t.currency} "
-                f"received {tx_date.isoformat()} relates to dividend "
-                f"{parent_div.symbol} from "
-                f"{parent_div.date.isoformat()} "
-                f"({parent_div.date.year}). "
-                f"Polish PIT does not have unambiguous handling for "
-                f"this case — requires manual decision:\n"
-                f"  (A) Korekta PIT-{parent_div.date.year}: zmniejsz "
-                f"tax_paid o refund, ewentualnie czynny żal.\n"
-                f"  (B) Negatywny WHT w PIT-{tx_date.year}: zmniejsz "
-                f"tax_paid roku otrzymania.\n"
-                f"Skonsultuj doradcę podatkowego. Po decyzji: "
-                f"zmodyfikuj data/transactions.json lub dodaj "
-                f"override do code path."
+                f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) relates to the {parent_div.symbol} dividend of "
+                f"{parent_div.date.isoformat()}. Polish law has no single rule for it; decide with "
+                f"a tax adviser:\n"
+                f"  (A) correct the return for {parent_div.date.year}: lower its tax paid abroad by "
+                f"the refund, possibly with a voluntary disclosure (czynny żal);\n"
+                f"  (B) book it in {tx_date.year} as negative withholding, lowering that year's tax "
+                f"paid abroad.\n"
+                f"Then change the refund row or the code as ADR-0006 describes for the chosen option."
             )
         if t.sum > 0:
             parent_div.tax_withheld -= t.sum
@@ -839,8 +834,8 @@ def calculate(
                     raise ValueError(
                         f"REIMBURSEMENT in unsupported currency {t.currency!r} "
                         f"(uuid={t.uuid}, date={tx_date.isoformat()}). "
-                        f"Add to BARE_CURRENCIES + NBP _VALID_NBP_CURRENCIES "
-                        f"or skip via override."
+                        f"Add the currency to BARE_CURRENCIES in models.py and "
+                        f"_VALID_NBP_CURRENCIES in nbp.py."
                     )
                 nbp_rate = get_rate(t.currency, tx_date)
                 amount_orig = abs(t.sum)
@@ -856,7 +851,7 @@ def calculate(
                     cost_pln=Decimal("0"),
                     currency=t.currency,
                     nbp_rate=nbp_rate,
-                    details=f"Zwrot broker (PIT-36 inne źródła): {t.sum} {t.currency} — uuid={t.uuid}",
+                    details=f"Broker reimbursement (PIT-36 other sources): {t.sum} {t.currency} — uuid={t.uuid}",
                 )
                 tax_events.append(event)
 
@@ -905,10 +900,10 @@ def calculate(
             ) from e
         if kind == InstrumentKind.DERIVATIVE:
             raise ValueError(
-                f"CFD/derivative dividend not supported: {div.symbol} on "
-                f"{div.date.isoformat()}. Księgowanie wymaga konsultacji z "
-                f"doradcą — sekcja G (zwykła zagraniczna) vs sekcja C wiersz 3 "
-                f"(instrumenty pochodne). Po decyzji: dodaj override do code path."
+                f"CFD/derivative dividend not supported: {div.symbol} on {div.date.isoformat()}. "
+                f"Whether it is a foreign dividend (section G) or derivatives income (section C) "
+                f"needs a tax adviser; the calculator has a rule for neither, so add one to "
+                f"calculator.py once decided."
             )
         require_known(
             div.country,

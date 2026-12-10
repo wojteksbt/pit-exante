@@ -8,7 +8,7 @@
 Każda transakcja Exante ma trzy pola dat:
 
 - `timestamp` — moment zapisania w systemie (execution recording)
-- `valueDate` — data rozliczenia gotówkowego (T+2 dla US stocks)
+- `valueDate` — data rozliczenia gotówkowego (dla akcji USA T+1 od 28.05.2024, wcześniej T+2)
 - COMMISSION `valueDate` — execution date (T+0)
 
 Polski PIT wymaga przypisania transakcji do roku podatkowego i znalezienia
@@ -27,7 +27,7 @@ Status quo (już zaimplementowane przed ADR):
 - **DIVIDEND, TAX, US TAX** → `_timestamp_date(t)` (timestamp w strefie polskiej CET)
 - **TRADE (sell, buy)** → data wykonania zlecenia, czyli valueDate wiersza
   COMMISSION tego zlecenia (T+0); zlecenie bez prowizji → valueDate
-  transakcji (T+2)
+  transakcji (data rozliczenia)
 - **STOCK SPLIT, CORPORATE ACTION** → `_effective_date()` (valueDate jeśli set,
   inaczej timestamp)
 
