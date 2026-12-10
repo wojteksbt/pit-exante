@@ -1,89 +1,67 @@
 """Unit tests for dividend country derivation (pure logic)."""
 
-import sys
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+import pytest
 
+from pit_exante.country import UnknownCountryError, derive_country, require_known
 from pit_exante.models import DividendEvent
 
 
 class TestDeriveCountryFromExchange:
-    """Country derived from exchange suffix."""
+    @pytest.mark.parametrize(
+        ("symbol", "country"),
+        [
+            ("ACME.NYSE", "US"),
+            ("GLOBEX.NASDAQ", "US"),
+            ("INITECH.ARCA", "US"),
+            ("HOOLI.BATS", "US"),
+            ("MAPLE.TMX", "CA"),
+            ("NORDIC.SOMX", "SE"),
+        ],
+    )
+    def test_domestic_exchange_gives_the_country(self, symbol, country):
+        assert derive_country(symbol) == country
 
-    def test_nyse_is_us(self):
-        from pit_exante.country import derive_country
+    def test_exchange_wins_over_isin(self):
+        # A Canadian issuer listed on NYSE stays US: only exchanges outside the map consult the ISIN.
+        assert derive_country("MAPLE.NYSE", isin="CA0000000001") == "US"
 
-        assert derive_country("KOCHAB.NASDAQ") == "US"
 
-    def test_nasdaq_is_us(self):
-        from pit_exante.country import derive_country
+class TestDeriveCountryFromIsin:
+    def test_fund_exchange_takes_the_isin_country(self):
+        # An Irish fund on XETRA is Irish, not German.
+        assert derive_country("FUND.XETRA", currency="EUR", isin="IE0000000001") == "IE"
 
-        assert derive_country("PHAD.NASDAQ") == "US"
+    def test_lowercase_isin_prefix(self):
+        assert derive_country("FUND.LSE", isin="ie0000000001") == "IE"
 
-    def test_arca_is_us(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("ELNATH.ARCA") == "US"
-
-    def test_bats_is_us(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("NASHIRA.BATS") == "US"
-
-    def test_tmx_is_ca(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("GACRUX.TMX") == "CA"
-
-    def test_somx_is_se(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("HADAR.SOMX") == "SE"
-
-    def test_irish_fund_on_xetra_is_ie(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("ANTARES.XETRA", currency="USD") == "IE"
+    def test_no_isin_on_a_fund_exchange_is_unknown(self):
+        assert derive_country("FUND.XETRA", currency="EUR") == "??"
 
 
 class TestDeriveCountryCurrencyOverride:
-    """CAD dividend on US exchange → Canada."""
+    """CAD dividend on a US exchange → Canada."""
 
     def test_cad_on_nyse_is_canada(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("MARKAB.NYSE", currency="CAD") == "CA"
+        assert derive_country("MAPLE.NYSE", currency="CAD") == "CA"
 
     def test_usd_on_nyse_stays_us(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("KOCHAB.NASDAQ", currency="USD") == "US"
+        assert derive_country("ACME.NYSE", currency="USD") == "US"
 
     def test_cad_on_tmx_stays_canada(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("GACRUX.TMX", currency="CAD") == "CA"
+        assert derive_country("MAPLE.TMX", currency="CAD") == "CA"
 
     def test_no_currency_defaults_to_exchange(self):
-        from pit_exante.country import derive_country
-
-        assert derive_country("MARKAB.NYSE") == "US"
+        assert derive_country("MAPLE.NYSE") == "US"
 
 
 class TestDeriveCountryUnknown:
-    """Unknown exchange returns '??' ."""
-
     def test_unknown_exchange(self):
-        from pit_exante.country import derive_country
-
         assert derive_country("WEIRD.XYZZ") == "??"
 
     def test_no_dot_in_symbol(self):
-        from pit_exante.country import derive_country
-
         assert derive_country("US_TAX_RECALC") == "??"
 
 
@@ -91,22 +69,29 @@ class TestDeriveCountryManualOverride:
     """Manual overrides take precedence over auto-detection."""
 
     def test_override_changes_country(self):
-        from pit_exante.country import derive_country
-
-        overrides = {"ASML.NASDAQ": "NL"}
-        assert derive_country("ASML.NASDAQ", currency="USD", overrides=overrides) == "NL"
+        overrides = {"ACME.NASDAQ": "NL"}
+        assert derive_country("ACME.NASDAQ", currency="USD", overrides=overrides) == "NL"
 
     def test_override_not_needed_passes_through(self):
-        from pit_exante.country import derive_country
-
-        overrides = {"ASML.NASDAQ": "NL"}
-        assert derive_country("KOCHAB.NASDAQ", currency="USD", overrides=overrides) == "US"
+        overrides = {"ACME.NASDAQ": "NL"}
+        assert derive_country("GLOBEX.NASDAQ", currency="USD", overrides=overrides) == "US"
 
     def test_override_beats_currency_heuristic(self):
-        from pit_exante.country import derive_country
-
         overrides = {"WEIRD.NYSE": "US"}
         assert derive_country("WEIRD.NYSE", currency="CAD", overrides=overrides) == "US"
+
+
+class TestRequireKnown:
+    def test_country_with_treaty_rate_and_name_passes(self):
+        assert require_known("IE", "x") == "IE"
+
+    def test_country_from_isin_without_treaty_rate_raises(self):
+        with pytest.raises(UnknownCountryError, match="'LU'"):
+            require_known("LU", "dividend FUND.XETRA")
+
+    def test_unknown_marker_raises(self):
+        with pytest.raises(UnknownCountryError):
+            require_known("??", "x")
 
 
 class TestDividendEventCountry:
@@ -115,7 +100,7 @@ class TestDividendEventCountry:
     def test_dividend_event_has_country(self):
         ev = DividendEvent(
             date=date(2024, 1, 1),
-            symbol="KOCHAB.NASDAQ",
+            symbol="GLOBEX.NASDAQ",
             account_id="TEST001",
             gross_amount=Decimal("10"),
             gross_amount_pln=Decimal("40"),
@@ -147,12 +132,11 @@ class TestUpoRate:
 
         assert upo_rate("SE") == Decimal("0.15")
 
-    def test_unknown_country_falls_back_to_19_percent(self):
-        """Brak UPO → default = stawka krajowa 19% (limit nie ogranicza)."""
+    def test_country_without_an_entry_has_no_rate(self):
         from pit_exante.country import upo_rate
 
-        assert upo_rate("??") == Decimal("0.19")
-        assert upo_rate("XX") == Decimal("0.19")
+        with pytest.raises(KeyError):
+            upo_rate("XX")
 
 
 class TestIsBelowUpoThreshold:
@@ -181,10 +165,10 @@ class TestIsBelowUpoThreshold:
         assert is_below_upo_threshold("US", events) is True
 
     def test_usa_at_14_70_percent_is_below(self):
-        # Example: 6.03/41.02 ≈ 14.70% → no cap branch
+        # Exante's per-share rounding leaves USA withholding slightly under 15%
         from pit_exante.country import is_below_upo_threshold
 
-        events = [self._ev("41.02", "6.03")]
+        events = [self._ev("80.00", "11.76")]
         assert is_below_upo_threshold("US", events) is True
 
     def test_usa_at_15_05_percent_within_tolerance(self):
@@ -202,7 +186,7 @@ class TestIsBelowUpoThreshold:
         assert is_below_upo_threshold("US", events) is False
 
     def test_canada_at_25_percent_is_above(self):
-        # Canadian WHT 25% > UPO 15% → cap clamping
+        # Canada withholds 25% without a reduced-rate form → above the 15% treaty rate
         from pit_exante.country import is_below_upo_threshold
 
         events = [self._ev("100.00", "25.00", currency="CAD")]

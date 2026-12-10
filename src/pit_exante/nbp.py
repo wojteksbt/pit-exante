@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 _NBP_API = "https://api.nbp.pl/api/exchangerates/rates/a/{currency}/{date}/?format=json"
 
-_CACHE_PATH = Path(__file__).parent.parent.parent / "data" / "nbp_cache.json"
+_CACHE_PATH: Path | None = None
 
 _NBP_ARCHIVE_START_YEAR = 2002
 
@@ -29,10 +29,10 @@ _cache_dirty: bool = False
 _last_request_time: float = 0.0
 
 
-def use_cache(path: Path) -> None:
-    """Point the rate cache at another file (e.g. a frozen test fixture)."""
+def use_cache(path: Path | None) -> None:
+    """Read and persist rates in this JSON file; None keeps them in memory only."""
     global _CACHE_PATH, _cache, _cache_loaded, _cache_dirty
-    _CACHE_PATH = Path(path)
+    _CACHE_PATH = Path(path) if path is not None else None
     _cache = {}
     _cache_loaded = False
     _cache_dirty = False
@@ -43,12 +43,14 @@ def _load_cache() -> None:
     if _cache_loaded:
         return
     _cache_loaded = True
-    if _CACHE_PATH.exists():
+    if _CACHE_PATH is not None and _CACHE_PATH.exists():
         with open(_CACHE_PATH) as f:
             _cache = json.load(f)
 
 
 def _save_cache() -> None:
+    if _CACHE_PATH is None:
+        return
     _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(_CACHE_PATH, "w") as f:
         json.dump(_cache, f, indent=2, sort_keys=True)

@@ -1,12 +1,10 @@
 """Tests for classifier module."""
 
-import sys
 from decimal import Decimal
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+import pytest
 
-from pit_exante.classifier import classify
+from pit_exante.classifier import UnknownOperationTypeError, classify
 from pit_exante.models import TaxCategory, Transaction
 
 
@@ -83,8 +81,9 @@ class TestClassifyOperationTypes:
     def test_balance_writeoff_skip(self):
         assert classify(_make_txn("BALANCE WRITE-OFF")) == TaxCategory.SKIP
 
-    def test_unknown_skip(self):
-        assert classify(_make_txn("SOMETHING_NEW")) == TaxCategory.SKIP
+    def test_unknown_type_raises(self):
+        with pytest.raises(UnknownOperationTypeError, match="ADJUSTMENT"):
+            classify(_make_txn("ADJUSTMENT"))
 
 
 class TestClassifyEdgeCases:

@@ -1,27 +1,22 @@
-"""Tests for report module — three-section PIT-38 output mapping."""
+"""Tests for the report module; the scenario-level ones run on the synthetic export in examples/."""
 
 from __future__ import annotations
 
 import csv
 import io
-import sys
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-
-from pit_exante.calculator import calculate
 from pit_exante.report import generate_csv, generate_year_report
 
-TRANSACTIONS_PATH = ROOT / "data" / "transactions.json"
+ROOT = Path(__file__).parent.parent
 
 
 # Polish locale helpers — mirror src/pit_exante/report.py::_fmt convention.
-# _fmt produces "34 686,18" (NBSP thousand sep, comma decimal sep).
+# _fmt produces "12 345,67" (NBSP thousand sep, comma decimal sep).
 def _pl_fmt(value) -> str:
     """Format Decimal jak _fmt w report.py: NBSP tysięczne + przecinek dziesiętny."""
     s = f"{value:,.2f}"
@@ -29,7 +24,7 @@ def _pl_fmt(value) -> str:
 
 
 def _pl_to_decimal(s: str) -> Decimal:
-    """Odwrotność _pl_fmt: '34 686,18' / '34\\xa0686,18' → Decimal('34686.18')."""
+    """Odwrotność _pl_fmt: '12 345,67' / '12\\xa0345,67' → Decimal('12345.67')."""
     return Decimal(s.replace("\xa0", "").replace(" ", "").replace(",", "."))
 
 
@@ -38,24 +33,17 @@ _PL_AMOUNT_RE = r"[\d  ]+,\d{2}"
 
 
 @pytest.fixture(scope="module")
-def report_2025():
-    """2025 = year with ARCTURUS.US (CFD) — exercises both papiery and pochodne sections."""
-    if not TRANSACTIONS_PATH.exists():
-        pytest.skip("data/transactions.json not present")
-    reports, _ = calculate(TRANSACTIONS_PATH)
-    r = next((r for r in reports if r.year == 2025), None)
-    if r is None:
-        pytest.skip("No 2025 report")
-    return generate_year_report(r), r
+def report_2025(example_run):
+    """2025 has securities, a CFD, a fee, a reimbursement and dividends from two countries."""
+    reports, _ = example_run
+    r = next(r for r in reports if r.year == 2025)
+    return generate_year_report(r, all_reports=reports), r
 
 
 @pytest.fixture(scope="module")
-def all_year_reports():
-    """All per-year reports + their rendered text — for cross-year invariants."""
-    if not TRANSACTIONS_PATH.exists():
-        pytest.skip("data/transactions.json not present")
-    reports, _ = calculate(TRANSACTIONS_PATH)
-    return [(r.year, generate_year_report(r), r) for r in reports]
+def all_year_reports(example_run):
+    reports, _ = example_run
+    return [(r.year, generate_year_report(r, all_reports=reports), r) for r in reports]
 
 
 class TestSectionHeaders:
@@ -86,9 +74,9 @@ class TestPIT38Labels:
         idx = text.find("Papiery wartościowe")
         assert idx != -1
         section_header = text[idx : idx + 200]
-        assert (
-            "wiersz 1" in section_header
-        ), "Wariant 18: papiery → PIT-8C poz. 35/36 → PIT-38 wiersz 1 (poz. 20-21)"
+        assert "wiersz 1" in section_header, (
+            "Wariant 18: papiery → PIT-8C poz. 35/36 → PIT-38 wiersz 1 (poz. 20-21)"
+        )
         assert "poz. 20-21" in section_header
 
     def test_papiery_header_year_aware_w17(self, all_year_reports):
@@ -163,34 +151,26 @@ class TestSectionSums:
         assert formatted in text
 
 
-class TestArcturusUsInPochodneSection:
-    """ARCTURUS.US (CFD) entries should appear in the pochodne block, not papiery."""
+class TestCfdInPochodneSection:
+    """A CFD's events belong to the pochodne block, not papiery."""
 
-    def test_arcturus_us_appears_in_report(self, report_2025):
+    def test_pochodne_section_contains_the_cfd(self, report_2025):
         text, _ = report_2025
-        assert "ARCTURUS.US" in text
-
-    def test_pochodne_section_contains_arcturus_us(self, report_2025):
-        text, _ = report_2025
-        # Find pochodne section start, then check ARCTURUS.US appears before next major
-        # section. Sections separated by ═══ headers.
         idx_pochodne = text.find("Instrumenty pochodne")
-        assert idx_pochodne != -1
-        # next section starts with ═══════ followed by " Dywidendy" or similar
         idx_next = text.find("Dywidendy zagraniczne", idx_pochodne)
+        assert idx_pochodne != -1
         assert idx_next != -1
-        section = text[idx_pochodne:idx_next]
-        assert "ARCTURUS.US" in section, "ARCTURUS.US must be inside pochodne section"
+        assert "ACME.US" in text[idx_pochodne:idx_next]
+        assert "ACME.US" not in text[:idx_pochodne]
 
 
 class TestPerRowDeductSumsToCountryAggregate:
     """Guardrail: suma kolumny "Do odliczenia" per kraj musi równać się
     aggregate `cd.tax_to_deduct_pln` (= wartość filingowa).
 
-    Historyczny bug (kwiecień 2026): per-row zawsze cap-clampował, country
-    branch używał "no cap clamping" gdy WHT ≤ UPO+0.1pp → dla USA 18.06
-    vs aggregate 18.18 PLN. Filing był poprawny (używa aggregate), ale
-    tabela display'owa wprowadzała w błąd.
+    Per-row display used to clamp every row to the cap while the country
+    total skipped the cap when WHT ≤ UPO+0.1pp, so the column summed to a
+    different number than the one filed.
     """
 
     def _parse_country_table_deducts(self, text: str, country_name: str) -> list[Decimal]:
@@ -215,8 +195,6 @@ class TestPerRowDeductSumsToCountryAggregate:
 
     def test_usa_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
-        if "US" not in r.dividends_by_country:
-            return  # no USA dividends in this year
         cd = r.dividends_by_country["US"]
         rows = self._parse_country_table_deducts(text, "USA (US)")
         assert len(rows) > 0, "Expected at least one USA dividend row"
@@ -228,15 +206,13 @@ class TestPerRowDeductSumsToCountryAggregate:
 
     def test_canada_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
-        if "CA" not in r.dividends_by_country:
-            return
         cd = r.dividends_by_country["CA"]
         rows = self._parse_country_table_deducts(text, "Kanada (CA)")
         assert len(rows) > 0, "Expected at least one Canada dividend row"
         per_row_sum = sum(rows, Decimal("0"))
-        assert (
-            per_row_sum == cd.tax_to_deduct_pln
-        ), f"Per-row sum {per_row_sum} != country aggregate {cd.tax_to_deduct_pln}"
+        assert per_row_sum == cd.tax_to_deduct_pln, (
+            f"Per-row sum {per_row_sum} != country aggregate {cd.tax_to_deduct_pln}"
+        )
 
     def test_all_countries_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
@@ -247,17 +223,13 @@ class TestPerRowDeductSumsToCountryAggregate:
             if not rows:
                 continue
             per_row_sum = sum(rows, Decimal("0"))
-            assert (
-                per_row_sum == cd.tax_to_deduct_pln
-            ), f"{code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
+            assert per_row_sum == cd.tax_to_deduct_pln, (
+                f"{code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
+            )
 
 
 class TestPerRowDeductSumsAllYears:
-    """rozszerzenie guardrail invariantu na WSZYSTKIE lata, nie tylko 2025.
-
-    The per-row vs country-total bug (USA) byłby też w danych
-    2024 USA gdyby ktoś wcześniej go wprowadził. Test pokrywa lata 2020-2026.
-    """
+    """The same per-row invariant on every year of the scenario."""
 
     def _parse_country_table_deducts(self, text: str, country_name: str) -> list[Decimal]:
         idx = text.find(f"Kraj: {country_name}")
@@ -284,13 +256,13 @@ class TestPerRowDeductSumsAllYears:
                 if not rows:
                     continue
                 per_row_sum = sum(rows, Decimal("0"))
-                assert (
-                    per_row_sum == cd.tax_to_deduct_pln
-                ), f"Year {year} country {code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
+                assert per_row_sum == cd.tax_to_deduct_pln, (
+                    f"Year {year} country {code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
+                )
 
 
 class TestPit38DividendPositions:
-    """numeracja pól PIT-38 sekcja G — przesunięcie o 2 od 2025 r."""
+    """Numeracja pól PIT-38 sekcja G — przesunięcie o 2 od 2025 r."""
 
     def test_2020_uses_legacy_numbering(self):
         from pit_exante.report import _pit38_dividend_positions
@@ -364,7 +336,7 @@ class TestPit38SectionCPositions:
 
 
 class TestPit38SectionDPositions:
-    """numeracja sekcji D — w17 (28-33) vs w18 (30-35)."""
+    """Numeracja sekcji D — w17 (28-33) vs w18 (30-35)."""
 
     def test_w17_2024(self):
         from pit_exante.report import _pit38_section_d_positions
@@ -406,7 +378,7 @@ class TestPit38SectionDPositions:
 
 
 class TestPit38PitZGCountPosition:
-    """poz. PIT/ZG count w sekcji L — 69 (w17) vs 72 (w18)."""
+    """Poz. PIT/ZG count w sekcji L — 69 (w17) vs 72 (w18)."""
 
     def test_w17_2020(self):
         from pit_exante.report import _pit38_pitzg_count_position
@@ -544,7 +516,7 @@ class TestPit38Wariant18CompareWithPrefill:
         pytest.skip("No w18 year with sekcja C")
 
     def test_no_pit8c_warn_banner_anywhere(self, all_year_reports):
-        """After wycofanie ścieżki B: WARN o braku configu PIT-8C zlikwidowany."""
+        """No leftover warning about a missing PIT-8C config: the calculator does not read one."""
         for _year, text, _r in all_year_reports:
             assert "UWAGA wariant 18: brak config" not in text
             assert "config/pit8c/" not in text
@@ -564,14 +536,8 @@ class TestPitZgAttachments:
 
     def test_country_with_papiery_marked_required(self, all_year_reports):
         """Kraj z faktycznymi sprzedażami papierów (US exchanges) → WYMAGANY."""
-        from pit_exante.country import derive_country
-
         for year, text, r in all_year_reports:
-            us_sales = [
-                e
-                for e in r.papiery_wart_events
-                if e.income_pln > 0 and derive_country(e.symbol, e.currency) == "US"
-            ]
+            us_sales = [e for e in r.papiery_wart_events if e.income_pln > 0 and e.country == "US"]
             if not us_sales:
                 continue
             idx = text.find("ZAŁĄCZNIKI PIT/ZG")
@@ -583,15 +549,10 @@ class TestPitZgAttachments:
 
     def test_dividend_only_country_marked_not_required(self, all_year_reports):
         """Kraj wyłącznie z dywidendami (bez papierów) → NIE WYMAGANY."""
-        from pit_exante.country import derive_country
-
         for year, text, r in all_year_reports:
             if "CA" not in r.dividends_by_country:
                 continue
-            has_ca_papiery = any(
-                e.income_pln > 0 and derive_country(e.symbol, e.currency) == "CA"
-                for e in r.papiery_wart_events
-            )
+            has_ca_papiery = any(e.income_pln > 0 and e.country == "CA" for e in r.papiery_wart_events)
             if has_ca_papiery:
                 continue
             idx = text.find("ZAŁĄCZNIKI PIT/ZG")
@@ -599,9 +560,9 @@ class TestPitZgAttachments:
             ca_idx = section.find("KANADA")
             assert ca_idx != -1, f"Year {year}: KANADA missing from PIT/ZG section"
             window = section[ca_idx : ca_idx + 200]
-            assert (
-                "NIE WYMAGANY" in window
-            ), f"Year {year}: KANADA z samymi dywidendami powinna być NIE WYMAGANA"
+            assert "NIE WYMAGANY" in window, (
+                f"Year {year}: KANADA z samymi dywidendami powinna być NIE WYMAGANA"
+            )
             return
         pytest.skip("No year with Canada dividends but no Canada papiery")
 
@@ -622,9 +583,9 @@ class TestPapieryCountryBreakdown:
             (income for income, _cost in breakdown.values()),
             Decimal("0"),
         )
-        assert (
-            breakdown_income_total == sale_income_total
-        ), "Σ przychodów per-kraj musi == Σ przychodów ze sprzedaży (bez fees)"
+        assert breakdown_income_total == sale_income_total, (
+            "Σ przychodów per-kraj musi == Σ przychodów ze sprzedaży (bez fees)"
+        )
 
     def test_us_present_when_us_exchanges_traded(self, report_2025):
         from pit_exante.report import _papiery_country_breakdown
@@ -753,9 +714,9 @@ class TestPit38InstructionsNumericalCorrectness:
             pos_c = _pit38_section_c_positions(year)
             value = self._extract_pln_after_position(section, pos_c["razem_strata"])
             assert value is not None, f"Year {year}: poz. {pos_c['razem_strata']} not found"
-            assert value == (-net).quantize(
-                Decimal("0.01")
-            ), f"Year {year}: poz. {pos_c['razem_strata']} shown {value} != |strata| {-net}"
+            assert value == (-net).quantize(Decimal("0.01")), (
+                f"Year {year}: poz. {pos_c['razem_strata']} shown {value} != |strata| {-net}"
+            )
 
     def test_dividend_to_pay_position_matches_report(self, all_year_reports):
         """poz. 47 (2024) lub 49 (2025+) wartość 'Różnica do zapłaty' ==
@@ -771,9 +732,9 @@ class TestPit38InstructionsNumericalCorrectness:
             value = self._extract_pln_after_position(section, pos_to_pay)
             assert value is not None, f"Year {year}: poz. {pos_to_pay} not found"
             expected = r.dividends_tax_to_pay_pln.quantize(Decimal("0.01"))
-            assert (
-                value == expected
-            ), f"Year {year}: poz. {pos_to_pay} shown {value} != dividends_to_pay {expected}"
+            assert value == expected, (
+                f"Year {year}: poz. {pos_to_pay} shown {value} != dividends_to_pay {expected}"
+            )
             verified += 1
         if verified == 0:
             pytest.skip("No years with dividends")
@@ -821,9 +782,9 @@ class TestPit38InstructionsNumericalCorrectness:
             assert match is not None, f"Year {year}: poz. {pos_pitzg} line not found"
             shown_count = int(match.group(1))
             expected_count = len(_papiery_country_breakdown(r))
-            assert (
-                shown_count == expected_count
-            ), f"Year {year}: poz. {pos_pitzg} PIT/ZG count {shown_count} != breakdown {expected_count}"
+            assert shown_count == expected_count, (
+                f"Year {year}: poz. {pos_pitzg} PIT/ZG count {shown_count} != breakdown {expected_count}"
+            )
 
 
 class TestPitZgNumericalCorrectness:
@@ -945,10 +906,8 @@ class TestCsvOutput:
     """CSV output schema, row counts, sum reconciliation."""
 
     @pytest.fixture
-    def csv_text(self, tmp_path):
-        if not TRANSACTIONS_PATH.exists():
-            pytest.skip("data/transactions.json not present")
-        reports, _ = calculate(TRANSACTIONS_PATH)
+    def csv_text(self, tmp_path, example_run):
+        reports, _ = example_run
         csv_path = tmp_path / "test.csv"
         generate_csv(reports, csv_path)
         return csv_path.read_text(encoding="utf-8"), reports
@@ -1000,9 +959,9 @@ class TestCsvOutput:
         for r in reports:
             expected = r.pit38_income
             actual = sums.get(r.year, Decimal("0"))
-            assert (
-                actual == expected
-            ), f"Year {r.year}: CSV pit38 income sum {actual} != r.pit38_income {expected}"
+            assert actual == expected, (
+                f"Year {r.year}: CSV pit38 income sum {actual} != r.pit38_income {expected}"
+            )
 
     def test_pit36_income_sum_per_year_matches_year_report(self, csv_text):
         # Komplementarny test do test_pit38_income_sum_per_year_matches_year_report:
@@ -1020,15 +979,12 @@ class TestCsvOutput:
         for r in reports:
             expected = r.pit36_inne_zrodla_income_pln
             actual = sums.get(r.year, Decimal("0"))
-            assert (
-                actual == expected
-            ), f"Year {r.year}: CSV pit36 income sum {actual} != r.pit36_inne_zrodla_income_pln {expected}"
+            assert actual == expected, (
+                f"Year {r.year}: CSV pit36 income sum {actual} != r.pit36_inne_zrodla_income_pln {expected}"
+            )
 
     def test_dividend_typ_marker_present(self, csv_text):
-        text, reports = csv_text
-        any_year_has_dividends = any(r.dividend_events for r in reports)
-        if not any_year_has_dividends:
-            pytest.skip("No dividend events in real data — schema overload check N/A")
+        text, _ = csv_text
         reader = csv.reader(io.StringIO(text))
         next(reader)
         types = {row[2] for row in reader}
@@ -1036,7 +992,7 @@ class TestCsvOutput:
 
 
 class TestLossCarryforwardNote:
-    """nuta o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
+    """Nota o stratach z lat ubiegłych (art. 9 ust. 3 / ust. 6).
 
     Wbudowana w sekcji D — Branch A dla strat (zwiększa pulę przyszłą),
     Branch B dla zysków (lista propozycji 50%/rok), break-even pomijany.
@@ -1237,7 +1193,7 @@ class TestBrokerFeesAreNotInThePrefill:
 
         sell = TaxEvent(
             date=date(year, 6, 1),
-            symbol="ALTAIR.ARCA",
+            symbol="GLOBEX.NASDAQ",
             account_id="ACC001",
             event_type="sell",
             income_original=Decimal("250"),
@@ -1247,6 +1203,7 @@ class TestBrokerFeesAreNotInThePrefill:
             currency="USD",
             nbp_rate=Decimal("4.0"),
             details="sell",
+            country="US",
         )
         fee = TaxEvent(
             date=date(year, 6, 12),
@@ -1322,23 +1279,18 @@ class TestBrokerFeesAreNotInThePrefill:
 
 
 class TestPitZgVsPit38Reconciliation:
-    """The closing line of the fee note used to claim, unconditionally, that
-    Σ poz. 29 PIT/ZG is SMALLER than |PIT-38| by exactly the fees. It is wrong twice over:
+    """Σ poz. 29 PIT/ZG vs PIT-38 may be stated as "exactly the fees" only where it holds:
 
-    · sign — in a profit year Σ PIT/ZG is LARGER (e.g. 72,48 vs 11,15,
-      difference 61,33 = the fees exactly), because fees shrink PIT-38 and
-      belong to no country;
-    · existence — a country that closed the year at a loss enters PIT/ZG as
-      0,00, and that zeroing dwarfs the fees (e.g. gap 2 263,58 vs fees
-      40,22; or gap 9 182,73 vs fees 74,35).
-
-    So the exact relation may only be printed where it actually holds.
+    · in a profit year Σ PIT/ZG is LARGER than PIT-38 by the fees, because
+      fees shrink PIT-38 and belong to no country;
+    · a country that closed the year at a loss enters PIT/ZG as 0,00, and
+      that zeroing can dwarf the fees.
     """
 
     FEE = Decimal("12.34")
 
     def _report(self, year: int, rows: list[tuple[str, str, str, str]]):
-        """rows: (symbol, currency, income_pln, cost_pln) — one sell each, plus one fee."""
+        """rows: (symbol, country, income_pln, cost_pln) — one sell each, plus one fee."""
         from pit_exante.models import TaxEvent, YearReport
 
         events = [
@@ -1351,11 +1303,12 @@ class TestPitZgVsPit38Reconciliation:
                 cost_original=Decimal("1"),
                 income_pln=Decimal(income),
                 cost_pln=Decimal(cost),
-                currency=currency,
+                currency="USD",
                 nbp_rate=Decimal("4.0"),
                 details="sell",
+                country=country,
             )
-            for symbol, currency, income, cost in rows
+            for symbol, country, income, cost in rows
         ]
         events.append(
             TaxEvent(
@@ -1381,18 +1334,18 @@ class TestPitZgVsPit38Reconciliation:
 
     # Every country profitable, year profitable → the exact relation holds.
     PROFIT_NO_ZEROING = [
-        ("ALTAIR.ARCA", "USD", "1000.00", "400.00"),
-        ("GACRUX.TMX", "CAD", "500.00", "200.00"),
+        ("GLOBEX.NASDAQ", "US", "1000.00", "400.00"),
+        ("MAPLE.TMX", "CA", "500.00", "200.00"),
     ]
     # US closed at a loss → enters PIT/ZG as 0,00; year overall a loss.
     LOSS_WITH_ZEROED_COUNTRY = [
-        ("ALTAIR.ARCA", "USD", "100.00", "900.00"),
-        ("GACRUX.TMX", "CAD", "500.00", "200.00"),
+        ("GLOBEX.NASDAQ", "US", "100.00", "900.00"),
+        ("MAPLE.TMX", "CA", "500.00", "200.00"),
     ]
     # Year profitable but US still zeroed — isolates the zeroing from the year's sign.
     PROFIT_WITH_ZEROED_COUNTRY = [
-        ("ALTAIR.ARCA", "USD", "100.00", "200.00"),
-        ("GACRUX.TMX", "CAD", "900.00", "300.00"),
+        ("GLOBEX.NASDAQ", "US", "100.00", "200.00"),
+        ("MAPLE.TMX", "CA", "900.00", "300.00"),
     ]
 
     _EXACT = "przewyższa dochód"

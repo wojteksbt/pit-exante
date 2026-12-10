@@ -41,6 +41,15 @@ class UnknownInstrumentError(KeyError):
     """Raised when symbolId is not in metadata (data/symbols.json) nor overrides."""
 
 
+class UnknownCurrencyError(ValueError):
+    def __init__(self, t: Transaction):
+        super().__init__(
+            f"Unknown settlement currency for {t.asset} ({t.operation_type}, uuid={t.uuid}): "
+            f"the order has no cash leg and the exchange suffix is not in _EXCHANGE_CURRENCY "
+            f"in parser.py. Add the exchange there if all its listings trade in one currency."
+        )
+
+
 class UnknownTypeError(ValueError):
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
@@ -62,7 +71,7 @@ class Transaction:
     sum: Decimal  # quantity (TRADE) or amount
     transaction_price: Decimal | None
     asset: str  # instrument or currency
-    currency: str  # settlement currency (derived from asset)
+    currency: str | None  # settlement currency; None when the parser cannot derive it
     order_id: str | None
     parent_uuid: str | None
     comment: str | None
@@ -100,12 +109,18 @@ class TaxEvent:
     currency: str
     nbp_rate: Decimal
     details: str
-    kind: InstrumentKind = None  # type: ignore[assignment]
-    # Default None to allow gradual migration of existing tests that construct TaxEvent without kind.
+    kind: InstrumentKind = InstrumentKind.SECURITY
+    country: str = ""
 
-    def __post_init__(self):
-        if self.kind is None:
-            self.kind = InstrumentKind.SECURITY
+
+@dataclass
+class ShortSale:
+    date: date
+    symbol: str
+    account_id: str
+    quantity: Decimal
+    price: Decimal
+    currency: str
 
 
 @dataclass
@@ -137,7 +152,7 @@ class CountryDividend:
 @dataclass
 class YearReport:
     year: int
-    # PIT-38 — total (= papiery + pochodne, kept for backward compat)
+    # PIT-38 totals = papiery (securities) + pochodne (derivatives)
     pit38_income: Decimal = Decimal("0")
     pit38_cost: Decimal = Decimal("0")
     pit38_profit_loss: Decimal = Decimal("0")
@@ -158,3 +173,6 @@ class YearReport:
     dividends_tax_to_pay_pln: Decimal = Decimal("0")
     dividend_events: list[DividendEvent] = field(default_factory=list)
     dividends_by_country: dict[str, CountryDividend] = field(default_factory=dict)
+    stock_short_sales: list[ShortSale] = field(default_factory=list)
+    open_positions: dict[tuple[str, str], list[FifoLot]] = field(default_factory=dict)
+    open_short_positions: dict[tuple[str, str], list[FifoLot]] = field(default_factory=dict)

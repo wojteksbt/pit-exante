@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict, deque
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 from .models import FifoLot, TaxEvent, to_pln
 
-# Keep _pln as alias for backward compatibility with tests
-_pln = to_pln
-
 
 class FifoEngine:
-    """
-    Short positions are used for forex/derivative instruments where you can sell before buying.
+    """FIFO lot queues per (account, symbol), long and short.
+
+    A sale with no long lots opens a short queue; the next buy closes it and
+    produces the tax event, so a short's income lands in the year it is bought back.
     """
 
     def __init__(self) -> None:
@@ -282,6 +282,12 @@ class FifoEngine:
 
     def get_positions(self) -> dict[tuple[str, str], list[FifoLot]]:
         return {k: list(v) for k, v in self._queues.items() if v}
+
+    def snapshot(self) -> tuple[dict[tuple[str, str], list[FifoLot]], dict[tuple[str, str], list[FifoLot]]]:
+        """Copies of the open long and short lots; later sales and splits mutate the live lots."""
+        longs = {k: [replace(lot) for lot in v] for k, v in self._queues.items() if v}
+        shorts = {k: [replace(lot) for lot in v] for k, v in self._short_queues.items() if v}
+        return longs, shorts
 
     @staticmethod
     def parse_split_ratio(comment: str) -> tuple[int, int]:

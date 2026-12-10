@@ -3,38 +3,36 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-
 from pit_exante.models import InstrumentKind, UnknownInstrumentError, UnknownTypeError
 from pit_exante.symbol_metadata import classify, get_symbol_type
 
+ROOT = Path(__file__).parent.parent
+
 # Minimal in-memory fixtures (independent of data/ files)
 _SYMBOLS = {
-    "ARCTURUS.US": {"symbolType": "CFD", "name": "Example Fund"},
-    "ARCTURUS.ARCA": {"symbolType": "STOCK", "name": "Example Fund"},
-    "CAPELLA.NYSE": {"symbolType": "STOCK", "name": "Example Corp."},
-    "ZOSMA.ARCA": {"symbolType": "STOCK", "name": "Example Trust"},
+    "ACME.US": {"symbolType": "CFD", "name": "Acme CFD"},
+    "ACME.NYSE": {"symbolType": "STOCK", "name": "Acme"},
+    "GLOBEX.NASDAQ": {"symbolType": "STOCK", "name": "Globex"},
+    "INITECH.ARCA": {"symbolType": "STOCK", "name": "Initech ETF"},
     "MYSTERY.X": {"symbolType": "WEIRD_TYPE", "name": "Mystery instrument"},
 }
 _OVERRIDES = {
-    "WEZEN.ARCA": "STOCK",
-    "ALNAIR/U.TMX": "STOCK",
+    "DELISTED.ARCA": "STOCK",
+    "MAPLE/U.TMX": "STOCK",
     "EUR/USD.E.FX": "FX",
 }
 
 
 class TestClassify:
     def test_cfd_symbol_is_derivative(self):
-        assert classify("ARCTURUS.US", _SYMBOLS, _OVERRIDES) == InstrumentKind.DERIVATIVE
+        assert classify("ACME.US", _SYMBOLS, _OVERRIDES) == InstrumentKind.DERIVATIVE
 
     def test_stock_symbol_is_security(self):
-        assert classify("ARCTURUS.ARCA", _SYMBOLS, _OVERRIDES) == InstrumentKind.SECURITY
+        assert classify("ACME.NYSE", _SYMBOLS, _OVERRIDES) == InstrumentKind.SECURITY
 
     def test_unknown_symbol_raises(self):
         with pytest.raises(UnknownInstrumentError) as exc:
@@ -47,8 +45,8 @@ class TestClassify:
         assert "WEIRD_TYPE" in str(exc.value)
 
     def test_override_used_when_404(self):
-        # WEZEN.ARCA not in _SYMBOLS but in _OVERRIDES
-        assert classify("WEZEN.ARCA", _SYMBOLS, _OVERRIDES) == InstrumentKind.SECURITY
+        # DELISTED.ARCA not in _SYMBOLS but in _OVERRIDES
+        assert classify("DELISTED.ARCA", _SYMBOLS, _OVERRIDES) == InstrumentKind.SECURITY
 
     def test_override_fx_is_unknown_type(self):
         # FX is intentionally NOT in EXANTE_TYPE_TO_KIND — calculator handles fee
@@ -71,10 +69,10 @@ class TestClassify:
 
 class TestGetSymbolType:
     def test_returns_metadata_symbolType(self):
-        assert get_symbol_type("ARCTURUS.US", _SYMBOLS, _OVERRIDES) == "CFD"
+        assert get_symbol_type("ACME.US", _SYMBOLS, _OVERRIDES) == "CFD"
 
     def test_returns_override(self):
-        assert get_symbol_type("WEZEN.ARCA", _SYMBOLS, _OVERRIDES) == "STOCK"
+        assert get_symbol_type("DELISTED.ARCA", _SYMBOLS, _OVERRIDES) == "STOCK"
 
     def test_metadata_takes_precedence_over_override(self):
         # If symbol exists in both, metadata wins (more authoritative)
@@ -83,24 +81,9 @@ class TestGetSymbolType:
         assert get_symbol_type("X", symbols, overrides) == "STOCK"
 
 
-class TestRealDataIntegration:
-    """Validate against actual fetched metadata."""
-
-    def test_all_stocks_classified_as_security(self):
-        symbols_path = ROOT / "data" / "symbols.json"
-        if not symbols_path.exists():
-            pytest.skip("data/symbols.json not present")
-        symbols = json.loads(symbols_path.read_text())
-        stocks = [sid for sid, m in symbols.items() if m.get("symbolType") == "STOCK"]
-        assert len(stocks) >= 1
-        for sid in stocks:
-            assert classify(sid, symbols, {}) == InstrumentKind.SECURITY
-
-    def test_arcturus_us_classified_as_derivative_in_real_data(self):
-        symbols_path = ROOT / "data" / "symbols.json"
-        if not symbols_path.exists():
-            pytest.skip("data/symbols.json not present")
-        symbols = json.loads(symbols_path.read_text())
-        if "ARCTURUS.US" not in symbols:
-            pytest.skip("ARCTURUS.US not in fetched metadata")
-        assert classify("ARCTURUS.US", symbols, {}) == InstrumentKind.DERIVATIVE
+class TestExampleMetadata:
+    def test_every_example_instrument_is_classified(self):
+        symbols = json.loads((ROOT / "examples" / "symbols.json").read_text())
+        kinds = {sid: classify(sid, symbols, {}) for sid in symbols}
+        assert kinds["ACME.US"] == InstrumentKind.DERIVATIVE
+        assert all(k == InstrumentKind.SECURITY for sid, k in kinds.items() if sid != "ACME.US")

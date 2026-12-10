@@ -1,15 +1,11 @@
-"""Fail-fast guards for tax anomalies — over-refund, PLN dividend without a country, cross-year refund, CFD dividend, unknown instrument."""
+"""Fail-fast guards for tax anomalies (ADR-0002): over-refund, unknown country, cross-year refund, CFD dividend, unknown instrument."""
 
 import json
-import sys
+from datetime import UTC
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
-from datetime import UTC
 
 from pit_exante import calculator
 
@@ -51,17 +47,21 @@ def _txn(**overrides):
     return base
 
 
-def _write_run(tmp_path: Path, transactions: list[dict], symbol_overrides: dict | None = None) -> Path:
-    """Write transactions.json + optional config files; return transactions path."""
+def _write_run(
+    tmp_path: Path,
+    transactions: list[dict],
+    symbol_overrides: dict | None = None,
+    symbols: dict | None = None,
+) -> Path:
+    """Write transactions.json, and optionally symbol_overrides.json and symbols.json, into one data dir."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     txn_path = data_dir / "transactions.json"
     txn_path.write_text(json.dumps(transactions))
-
     if symbol_overrides is not None:
-        config_dir = tmp_path / "config"
-        config_dir.mkdir()
-        (config_dir / "symbol_overrides.json").write_text(json.dumps(symbol_overrides))
+        (data_dir / "symbol_overrides.json").write_text(json.dumps(symbol_overrides))
+    if symbols is not None:
+        (data_dir / "symbols.json").write_text(json.dumps(symbols))
     return txn_path
 
 
@@ -147,14 +147,14 @@ class TestUnknownCountry:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
-        with pytest.raises(UnknownCountryError, match="_SYMBOL_COUNTRY"):
+        with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
             calculator.calculate(path)
 
     def test_message_names_every_table_to_extend(self):
         from pit_exante.country import UnknownCountryError
 
         msg = str(UnknownCountryError("x"))
-        for table in ("_SYMBOL_COUNTRY", "_COUNTRY_UPO_RATE", "_COUNTRY_FULL_NAME"):
+        for table in ("_EXCHANGE_COUNTRY", "_COUNTRY_UPO_RATE", "COUNTRY_FULL_NAME"):
             assert table in msg
 
     def test_sale_unknown_exchange_raises_before_any_file_is_written(self, tmp_path, stable_nbp_rate):
@@ -306,7 +306,7 @@ class TestCfdDividendRaises:
                 symbolId="FAKE.CFD",
                 operationType="DIVIDEND",
                 sum="10.0",
-                asset="FAKE.CFD",
+                asset="USD",
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"FAKE.CFD": "CFD"})
@@ -326,7 +326,7 @@ class TestUnknownInstrumentRaises:
                 symbolId="UNKNOWN.SYM",
                 operationType="DIVIDEND",
                 sum="10.0",
-                asset="UNKNOWN.SYM",
+                asset="USD",
             ),
         ]
         # No symbol_overrides written → empty dict
@@ -363,7 +363,7 @@ class TestUnknownSymbolTypeRaises:
 
 
 class TestTimezoneYearBoundary:
-    """timestamps near year boundary must be attributed using Polish
+    """Timestamps near year boundary must be attributed using Polish
     timezone (CET = UTC+1), not UTC. A timestamp at 2024-12-31 23:30 UTC is
     2025-01-01 00:30 CET → must land in year 2025.
     """
@@ -450,7 +450,7 @@ class TestTimezoneYearBoundary:
 
 
 class TestReverseSplitOrchestration:
-    """end-to-end test of CORPORATE_ACTION processing — removal + addition
+    """End-to-end test of CORPORATE_ACTION processing — removal + addition
     + fractional_cash payment legs, grouped by parent_uuid. Calculator must
     apply reverse split to FIFO and book fractional_cash as a SECURITY sale.
     """
@@ -537,6 +537,6 @@ class TestReverseSplitOrchestration:
         from pit_exante.models import InstrumentKind
 
         for e in fractional:
-            assert (
-                e.kind == InstrumentKind.SECURITY
-            ), f"fractional_cash event {e.symbol} kind {e.kind} != SECURITY"
+            assert e.kind == InstrumentKind.SECURITY, (
+                f"fractional_cash event {e.symbol} kind {e.kind} != SECURITY"
+            )

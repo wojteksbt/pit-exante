@@ -5,13 +5,10 @@ PIT-38: jedna reguła, niezależna od kwoty.
 """
 
 import json
-import sys
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from pit_exante import calculator
 from pit_exante.calculator import calculate
@@ -104,10 +101,9 @@ class TestReimbursementClassification:
     def test_reimbursement_unsupported_currency_fails_fast(self, tmp_path, stable_nbp_rate, monkeypatch):
         """REIMBURSEMENT w nieobsługiwanej walucie → ValueError.
 
-        Parser normalizuje currency do BARE_CURRENCIES (default USD), więc
-        rzeczywiście tylko regresja w parserze mogłaby dostarczyć GBP do
-        calculatora. Symulujemy taką regresję monkey-patchem, żeby udowodnić
-        że obrońca w branchu REIMBURSEMENT calculatora trzyma.
+        Wiersz gotówkowy ma walutę z BARE_CURRENCIES, więc GBP dostarczyłaby
+        tylko regresja w parserze. Symulujemy ją monkey-patchem, żeby
+        sprawdzić, że strażnik w gałęzi REIMBURSEMENT kalkulatora trzyma.
         """
         from pit_exante import parser
 
@@ -166,9 +162,9 @@ class TestReimbursementReporting:
         assert "PIT-36 sekcja D" in text
         # Konkretna kwota (synthetic fixture)
         assert "100,00" in text
-        # Instrukcja z kwotą wolną i odnośnikiem do ADR
-        assert "kwota wolna" in text.lower() or "Kwota wolna" in text
+        assert "kwota wolna" in text.lower()
         assert "docs/adr/0009" in text
+        assert "docs/legal" not in text
 
     def test_pit36_csv_contains_reimbursement_row(self, tmp_path, stable_nbp_rate):
         txn_path = _write_run(tmp_path, [_txn()])

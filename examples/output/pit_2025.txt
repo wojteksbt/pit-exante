@@ -1,0 +1,295 @@
+══════════════════════════════════════════════════════════════════════
+ Papiery wartościowe — Rok 2025
+ → PIT-8C poz. 35/36 → PIT-38 sekcja C wiersz 1 (poz. 20-21, wstępnie wypełnione)
+══════════════════════════════════════════════════════════════════════
+
+PRZYCHÓD:                                         43 983,26 PLN
+KOSZTY UZYSKANIA PRZYCHODU:                       39 042,83 PLN
+DOCHÓD / STRATA:                                   4 940,43 PLN
+  w tym opłaty brokera:                                185,82 PLN
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Typ               Instrument        Przychód PLN     Koszt PLN   Zysk/Strata
+────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-01-08  fee               EUR/USD.E.FX              0,00          6,12         -6,12
+2025-05-20  fee               FEE                       0,00        179,70       -179,70
+2025-07-22  sell              ACME.NYSE            14 928,32     11 895,84      3 032,48
+2025-09-16  sell              NORD.XETRA           12 041,95     10 644,00      1 397,95
+2025-10-07  sell              GLOBEX.NASDAQ        17 012,99     16 317,17        695,82
+────────────────────────────────────────────────────────────────────────────────────────────────────
+RAZEM                                              43 983,26     39 042,83      4 940,43
+
+⚠ KRÓTKA SPRZEDAŻ AKCJI — sprzedaż bez posiadanych papierów (pozycja krótka):
+    2025-11-18  HOOLI.NASDAQ            10 szt. × 212.40 USD
+  Ta sprzedaż wchodzi do PIT-38 dopiero w dniu odkupu, jako zdarzenie 'sell' z kosztem
+  odkupu. Na rachunku bez marży to zwykle błąd zlecenia — sprawdź u brokera.
+
+══════════════════════════════════════════════════════════════════════
+ Instrumenty pochodne — Rok 2025
+ → ujęte w PIT-8C poz. 35/36 razem z papierami (broker łączy CFD i akcje)
+══════════════════════════════════════════════════════════════════════
+
+PRZYCHÓD:                                              0,00 PLN
+KOSZTY UZYSKANIA PRZYCHODU:                          986,10 PLN
+DOCHÓD / STRATA:                                    -986,10 PLN
+  w tym rollover (swap overnight):                       7,08 PLN
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Typ               Instrument        Przychód PLN     Koszt PLN   Zysk/Strata
+────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-03-12  rollover_cost     ACME.US                   0,00          7,08         -7,08
+2025-03-27  sell              ACME.US                   0,00        979,02       -979,02
+────────────────────────────────────────────────────────────────────────────────────────────────────
+RAZEM                                                   0,00        986,10       -986,10
+
+══════════════════════════════════════════════════════════════════════
+ SUMA PIT-38 (kontrola) — Rok 2025
+══════════════════════════════════════════════════════════════════════
+PRZYCHÓD ŁĄCZNIE (wiersz 1 + 3):                  43 983,26 PLN
+KOSZTY ŁĄCZNIE:                                   40 028,93 PLN
+DOCHÓD / STRATA:                                   3 954,33 PLN
+PODATEK (19% od dochodu):                            751,00 PLN
+
+══════════════════════════════════════════════════════════════════════
+ Inne źródła (art. 20 ust. 1) — Rok 2025
+ → PIT-36 sekcja D wiersz 'Inne źródła'
+══════════════════════════════════════════════════════════════════════
+
+PRZYCHÓD:                                            176,66 PLN
+KOSZTY UZYSKANIA PRZYCHODU:                     0,00 PLN  (brak kosztów po stronie podatnika)
+DOCHÓD:                                              176,66 PLN
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Typ               Instrument        Przychód PLN     Koszt PLN   Zysk/Strata
+────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-10-21  reimbursement     REIMBURSEMENT           176,66          0,00        176,66
+────────────────────────────────────────────────────────────────────────────────────────────────────
+RAZEM                                                 176,66          0,00        176,66
+
+▌ INSTRUKCJA WYPEŁNIENIA PIT-36
+    Złóż PIT-36 za rok 2025 (wariant aktualny w roku 2026).
+    Sekcja D, wiersz 'Inne źródła, w tym emerytury — renty z zagranicy':
+      • Przychód:                 176,66 PLN
+      • Koszty uzyskania:   0,00 PLN
+      • Dochód:                   176,66 PLN
+    Numer wiersza i pozycje (poz. XX/YY) sprawdź w aktualnym wariancie
+    formularza PIT-36 za rok 2025 na podatki.gov.pl — numeracja
+    zmienia się między wariantami; ten kalkulator celowo nie wpisuje numerów,
+    żeby instrukcja nie wprowadzała w błąd po wydaniu nowego wariantu.
+
+▌ KWOTA WOLNA OD PODATKU (skala)
+    Kwota wolna od podatku (skala podatkowa) wynosi 30 000 PLN łącznie
+    dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy
+    PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.
+    Jeśli 176,66 PLN to Twoje jedyne dochody na skali →
+    podatek od inne źródła = 0 PLN (pełne pokrycie kwotą wolną).
+    Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,
+    inne źródła z innych płatników) — sumują się i wpływają na próg.
+
+▌ PODSTAWA PRAWNA
+    Kwalifikacja jako art. 20 ust. 1 (inne źródła, katalog otwarty); linia
+    interpretacyjna KIS i odrzucone alternatywy (korekta PIT-38, art. 21 pkt 3a,
+    neutralność): docs/adr/0009-reimbursement-other-sources.md.
+
+══════════════════════════════════════════════════════════════════════
+ Dywidendy zagraniczne — Rok 2025
+ → PIT-38 sekcja G + załącznik PIT/ZG
+══════════════════════════════════════════════════════════════════════
+
+DYWIDENDY BRUTTO (do wyliczenia poz. 47):                 497,51 PLN
+PODATEK POBRANY U ŹRÓDŁA (informacyjnie):             108,83 PLN
+PODATEK POLSKI 19%:                                    94,52 PLN  → poz. 47
+PODATEK DO ODLICZENIA (per-UPO cap):                   74,63 PLN  → poz. 48
+DO ZAPŁATY W POLSCE:                                   19,89 PLN  → poz. 49
+
+Kraj: Kanada (CA)
+  Brutto:       342,00 PLN | Podatek źródło:        85,50 PLN | Podatek PL 19%:        64,98 PLN | Do odliczenia:        51,30 PLN | Do zapłaty:        13,68 PLN
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Podatek PL 19%       Cap UPO   Do odliczenia
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-04-15  MAPLE.TMX           126.00  CAD        342,00           85,50           64,98         51,30           51,30
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Kraj: USA (US)
+  Brutto:       155,51 PLN | Podatek źródło:        23,33 PLN | Podatek PL 19%:        29,54 PLN | Do odliczenia:        23,33 PLN | Do zapłaty:         6,21 PLN
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Podatek PL 19%       Cap UPO   Do odliczenia
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2025-06-12  GLOBEX.NASDAQ        30.00  USD        111,92           16,79           21,26         16,79           16,79
+2025-12-11  GLOBEX.NASDAQ        12.00  USD         43,59            6,54            8,28          6,54            6,54
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+══════════════════════════════════════════════════════════════════════
+ INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok 2025 (wariant 18)
+══════════════════════════════════════════════════════════════════════
+
+▌ SEKCJA A — Cel złożenia
+    poz. 6 (Cel):            1 = pierwsze złożenie  |  2 = korekta
+    poz. 7 (Rodzaj korekty): 1 = art. 81 OP (zwykła) — TYLKO jeśli korekta
+
+▌ SEKCJA C — Dochody/straty z papierów wartościowych (art. 30b ust. 1)
+    Wiersz 1 'Z PIT-8C cz. D' (poz. 20-21):
+
+      Wyliczenie kalkulatora (papiery wartościowe):
+        Przychód:     43 983,26 PLN
+        Koszt:        39 042,83 PLN
+        Dochód:        4 940,43 PLN
+
+      → Te wartości NIE idą do PIT-38 manualnie.
+      → KAS wstępnie wypełnia poz. 20-21 danymi z PIT-8C od brokera
+        (usługa Twój e-PIT na podatki.gov.pl).
+      → Otwórz PIT-38 w usłudze Twój e-PIT i sprawdź, czy wstępnie
+        wypełnione poz. 20-21 ≈ wartości powyżej. Jeśli daleko (>~1%)
+        — możliwy rozjazd klasyfikatora STOCK/CFD lub broker pominął
+        transakcje.
+
+      Z czego składa się rozjazd kosztów wobec pre-fillu:
+        · opłaty depozytowe brokera:       185,82 PLN. Kalkulator
+          wlicza je w koszt, broker NIE uznaje ich za koszt — nie ma ich
+          we wstępnie wypełnionej poz. 21. Rozjazd mniej więcej tej
+          wysokości jest OCZEKIWANY i nie jest sygnałem błędu.
+        · dopiero nadwyżka ponad tę kwotę jest podejrzana (kurs NBP,
+          atrybucja prowizji, klasyfikator STOCK/CFD).
+
+    Wiersz 2 'Inne przychody' (poz. 22-23):
+
+      Zostaw puste — broker ujął CFD/derywatywy w wierszu 3 PIT-8C
+      (uwzględnione w Razem poz. 35/36 → trafiają do PIT-38 poz. 20-21
+      przez wstępne wypełnienie).
+
+      Wynik CFD netto wg kalkulatora (informacyjnie):      -986,10 PLN
+
+    Wiersz 3 'Zwolnione art. 21 ust. 1 pkt 105a' (poz. 24-25):
+
+      0,00 / 0,00 (retail = 0)
+
+    Wiersz 4 'Razem' (poz. 26-29):
+
+      Pole wstępnie wypełnione = wiersz 1; podatnik niczego nie wpisuje.
+
+▌ SEKCJA D — Obliczenie zobowiązania (art. 30b ust. 1)
+    poz. 30 (Straty z lat ubiegłych): puste — patrz uwaga ↓
+    poz. 31 (Podstawa, do pełnych zł):  3954 PLN
+    poz. 32 (Stawka):                    19%
+    poz. 33 (Podatek 19%):                    751,32 PLN
+    poz. 34 (Podatek za granicą art. 30b ust. 5a/5b): 0,00 PLN
+    poz. 35 (Podatek należny, do pełnych zł):        751 PLN
+
+▌ STRATY Z LAT UBIEGŁYCH (art. 9 ust. 3 ustawy o PIT) — poz. 30
+    Dochód PIT-38 z art. 30b można pomniejszyć o stratę z 5 poprzednich
+    lat podatkowych (z TEGO SAMEGO źródła — kapitały pieniężne).
+
+    W oknie 2020–2024 kalkulator widzi:
+      · 2020: brak danych w kalkulatorze
+      · 2021: brak danych w kalkulatorze
+      · 2022: brak danych w kalkulatorze
+      · 2023: strata 3 461,00 PLN  → max 50% = 1 730,50 PLN
+      · 2024: zysk 1 638,01 PLN (brak straty)
+
+    Suma propozycji (50%/rok klasycznie): 1 730,50 PLN
+    Wartość poz. 30 ≤ dochód za ten rok (3 954,33 PLN)
+    (odliczenie nie może wytworzyć nowej straty).
+
+    Tryb 5 mln (od 2019): jednorazowo do 5 000 000 PLN ze straty
+    jednego roku; stratę poniżej tej kwoty można więc odliczyć w całości naraz.
+
+    UWAGA — czego kalkulator nie wie:
+      · strat z lat przed 2023
+      · strat z innych brokerów / papierów PL
+      · ile straty już rozliczyłeś w poprzednich latach
+    Wartość poz. 30 jest decyzją podatnika.
+
+▌ SEKCJA G — Zryczałtowany podatek od dywidend zagr. (art. 30a)
+    poz. 47 (Zryczałt. podatek 19%):             94,52 PLN
+    poz. 48 (Podatek za granicą do odl.):        74,63 PLN
+      UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),
+             NIE faktyczny podatek u źródła pobrany (      108,83 PLN)
+    poz. 49 (Różnica do zapłaty):                19,89 PLN
+      Zaokrąglić DO PEŁNYCH GROSZY w górę
+      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)
+
+▌ POZYCJA 51 — PODATEK DO ZAPŁATY
+    = poz. 35 (751 zł) + poz. 49 (       19,89 zł)
+    =       770,89 PLN
+
+▌ SEKCJA L — Załączniki
+    poz. 72 (Liczba załączników PIT/ZG): 2
+
+══════════════════════════════════════════════════════════════════════
+ ZAŁĄCZNIKI PIT/ZG — Rok 2025
+══════════════════════════════════════════════════════════════════════
+
+▌ PIT/ZG #1 — IRLANDIA (IE) — WYMAGANY
+   Powód: papiery wartościowe sprzedane w tym kraju
+          → art. 30b ust. 5a/5b ustawy o PIT
+
+   Sekcja A — Dane identyfikacyjne podatnika:
+     Imię, nazwisko, data urodzenia, NIP/PESEL — Twoje dane
+
+   Sekcja B — Państwo:
+     poz. 6 (Państwo): IRLANDIA
+     poz. 7 (Kod):     IE
+
+   Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
+     poz. 29 (Dochód art. 30b ust. 5a/5b):      1 397,95 PLN
+     poz. 30 (Podatek za granicą):           0,00 PLN
+        (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
+     poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
+     poz. 32 (Podatek za granicą od poz. 31):                puste
+
+   Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
+
+▌ PIT/ZG #2 — STANY ZJEDNOCZONE AMERYKI (US) — WYMAGANY
+   Powód: papiery wartościowe sprzedane w tym kraju
+          → art. 30b ust. 5a/5b ustawy o PIT
+
+   Sekcja A — Dane identyfikacyjne podatnika:
+     Imię, nazwisko, data urodzenia, NIP/PESEL — Twoje dane
+
+   Sekcja B — Państwo:
+     poz. 6 (Państwo): STANY ZJEDNOCZONE AMERYKI
+     poz. 7 (Kod):     US
+
+   Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
+     poz. 29 (Dochód art. 30b ust. 5a/5b):      3 728,30 PLN
+     poz. 30 (Podatek za granicą):           0,00 PLN
+        (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
+     poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
+     poz. 32 (Podatek za granicą od poz. 31):                puste
+
+   Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
+
+▌ KANADA (CA) — PIT/ZG NIE WYMAGANY
+   Powód: tylko dywidendy z KANADA (art. 30a ust. 1 pkt 1)
+          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a
+   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.
+
+   Per kraj (informacyjnie):
+     · brutto:                   342,00 PLN
+     · podatek u źródła:          85,50 PLN
+     · do odliczenia:             51,30 PLN
+     · do zapłaty:                13,68 PLN
+
+ℹ Opłaty brokera (      185,82 PLN) NIE są wliczone we wstępnie
+  wypełnioną poz. 21 PIT-38 — broker nie uznaje opłat depozytowych
+  za koszt, więc jego PIT-8C (poz. 36) ich nie zawiera. Wlicza je dopiero
+  kalkulator i to jest główny składnik rozjazdu jego kosztów wobec pre-fillu.
+  Nie są też atrybuowane do kraju w kalkulatorze (broker = Cypr formalnie).
+  Dlatego Σ poz. 29 PIT/ZG nie uzgadnia się z poz. 28-29 PIT-38.
+
+══════════════════════════════════════════════════════════════════════
+ Pozycje otwarte na 31.12.2025 (przeniesione na 2026)
+══════════════════════════════════════════════════════════════════════
+
+Instrument      Konto                Ilość   Śr. koszt  Waluta
+──────────────────────────────────────────────────────────────────────
+GLOBEX.NASDAQ   ABC1234              80.00     30.5500     USD
+MAPLE.TMX       ABC1234             300.00     18.2000     CAD
+
+Krótkie pozycje otwarte na 31.12.2025 — rozliczą się w PIT-38 roku odkupu:
+Instrument      Konto                Ilość    Śr. cena  Waluta
+──────────────────────────────────────────────────────────────────────
+HOOLI.NASDAQ    ABC1234              10.00    212.4000     USD

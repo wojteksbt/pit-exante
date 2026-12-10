@@ -1,0 +1,134 @@
+══════════════════════════════════════════════════════════════════════
+ Papiery wartościowe — Rok 2023
+ → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23)
+══════════════════════════════════════════════════════════════════════
+
+PRZYCHÓD:                                         15 360,31 PLN
+KOSZTY UZYSKANIA PRZYCHODU:                       18 821,31 PLN
+DOCHÓD / STRATA:                                  -3 461,00 PLN
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Typ               Instrument        Przychód PLN     Koszt PLN   Zysk/Strata
+────────────────────────────────────────────────────────────────────────────────────────────────────
+2023-09-19  sell              INITECH.ARCA         15 360,31     18 821,31     -3 461,00
+────────────────────────────────────────────────────────────────────────────────────────────────────
+RAZEM                                              15 360,31     18 821,31     -3 461,00
+
+══════════════════════════════════════════════════════════════════════
+ Instrumenty pochodne — Rok 2023
+ → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23, sumują z papierami)
+══════════════════════════════════════════════════════════════════════
+
+(brak transakcji w tym roku)
+
+══════════════════════════════════════════════════════════════════════
+ SUMA PIT-38 (kontrola) — Rok 2023
+══════════════════════════════════════════════════════════════════════
+PRZYCHÓD ŁĄCZNIE (wiersz 1 + 3):                  15 360,31 PLN
+KOSZTY ŁĄCZNIE:                                   18 821,31 PLN
+DOCHÓD / STRATA:                                  -3 461,00 PLN
+PODATEK (19% od dochodu):                              0,00 PLN
+
+══════════════════════════════════════════════════════════════════════
+ Dywidendy zagraniczne — Rok 2023
+ → PIT-38 sekcja G + załącznik PIT/ZG
+══════════════════════════════════════════════════════════════════════
+
+DYWIDENDY BRUTTO (do wyliczenia poz. 45):                 203,85 PLN
+PODATEK POBRANY U ŹRÓDŁA (informacyjnie):              30,58 PLN
+PODATEK POLSKI 19%:                                    38,73 PLN  → poz. 45
+PODATEK DO ODLICZENIA (per-UPO cap):                   30,58 PLN  → poz. 46
+DO ZAPŁATY W POLSCE:                                    8,15 PLN  → poz. 47
+
+Kraj: USA (US)
+  Brutto:       203,85 PLN | Podatek źródło:        30,58 PLN | Podatek PL 19%:        38,73 PLN | Do odliczenia:        30,58 PLN | Do zapłaty:         8,15 PLN
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Podatek PL 19%       Cap UPO   Do odliczenia
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2023-06-15  GLOBEX.NASDAQ        25.00  USD        103,48           15,52           19,66         15,52           15,52
+2023-12-14  GLOBEX.NASDAQ        25.00  USD        100,37           15,06           19,07         15,06           15,06
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+══════════════════════════════════════════════════════════════════════
+ INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok 2023
+══════════════════════════════════════════════════════════════════════
+
+▌ SEKCJA A — Cel złożenia
+    poz. 6 (Cel):            1 = pierwsze złożenie  |  2 = korekta
+    poz. 7 (Rodzaj korekty): 1 = art. 81 OP (zwykła) — TYLKO jeśli korekta
+
+▌ SEKCJA C — Dochody/straty z papierów wartościowych (art. 30b ust. 1)
+    Wiersz 2 'Inne przychody':
+      poz. 22 (Przychód):          15 360,31 PLN
+      poz. 23 (Koszty):            18 821,31 PLN
+    Wiersz 3 'Razem':
+      poz. 24 (Suma przychód):     15 360,31 PLN
+      poz. 25 (Suma koszty):       18 821,31 PLN
+      poz. 26 (Dochód):         puste
+      poz. 27 (Strata):             3 461,00 PLN
+
+▌ SEKCJA D — Obliczenie zobowiązania (art. 30b ust. 1)
+    poz. 29 (Podstawa):       0  (strata, brak podatku)
+    poz. 30-33:               0 / puste
+
+▌ STRATY Z LAT UBIEGŁYCH (art. 9 ust. 3 ustawy o PIT)
+    Bieżący rok (2023) kończy się stratą 3 461,00 PLN — brak dochodu
+    do pomniejszenia w tym roku.
+    Ta strata zwiększa pulę dostępną w PIT-38 lat 2024–2028.
+    Limity (z ustawy):
+      · klasyczny tryb: max 50% × 3 461,00 = 1 730,50 PLN/rok
+      · od 2019 (wybór podatnika): jednorazowo do 5 000 000 PLN, reszta klasycznie
+    Jeśli następny rok (2024) zakończy się dochodem, wpisz odpowiednią
+    kwotę w poz. 28 PIT-38 (2024).
+
+▌ SEKCJA G — Zryczałtowany podatek od dywidend zagr. (art. 30a)
+    poz. 45 (Zryczałt. podatek 19%):             38,73 PLN
+    poz. 46 (Podatek za granicą do odl.):        30,58 PLN
+      UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),
+             NIE faktyczny podatek u źródła pobrany (       30,58 PLN)
+    poz. 47 (Różnica do zapłaty):                 8,15 PLN
+      Zaokrąglić DO PEŁNYCH GROSZY w górę
+      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)
+
+▌ POZYCJA 49 — PODATEK DO ZAPŁATY
+    = poz. 33 (0 zł) + poz. 47 (        8,15 zł)
+    =         8,15 PLN
+
+▌ SEKCJA L — Załączniki
+    poz. 69 (Liczba załączników PIT/ZG): 1
+
+══════════════════════════════════════════════════════════════════════
+ ZAŁĄCZNIKI PIT/ZG — Rok 2023
+══════════════════════════════════════════════════════════════════════
+
+▌ PIT/ZG #1 — STANY ZJEDNOCZONE AMERYKI (US) — WYMAGANY
+   Powód: papiery wartościowe sprzedane w tym kraju
+          → art. 30b ust. 5a/5b ustawy o PIT
+
+   Sekcja A — Dane identyfikacyjne podatnika:
+     Imię, nazwisko, data urodzenia, NIP/PESEL — Twoje dane
+
+   Sekcja B — Państwo:
+     poz. 6 (Państwo): STANY ZJEDNOCZONE AMERYKI
+     poz. 7 (Kod):     US
+
+   Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
+     poz. 29 (Dochód art. 30b ust. 5a/5b):          0,00 PLN
+        (kraj zakończył rok stratą     3 461,00 PLN — w PIT/ZG
+        deklarujemy DOCHÓD; straty zagranicznej nie wykazujemy → 0,00)
+     poz. 30 (Podatek za granicą):           0,00 PLN
+        (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
+     poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
+     poz. 32 (Podatek za granicą od poz. 31):                puste
+
+   Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
+
+══════════════════════════════════════════════════════════════════════
+ Pozycje otwarte na 31.12.2023 (przeniesione na 2024)
+══════════════════════════════════════════════════════════════════════
+
+Instrument      Konto                Ilość   Śr. koszt  Waluta
+──────────────────────────────────────────────────────────────────────
+GLOBEX.NASDAQ   ABC1234             100.00     61.1000     USD

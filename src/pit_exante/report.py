@@ -5,13 +5,15 @@ import io
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from .models import TAX_RATE, FifoLot, TaxEvent, YearReport
+from .country import COUNTRY_FULL_NAME, upo_rate
+from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport
 
 _PIT38_W18_FIRST_YEAR = 2025
 
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
-    """
+    """Kwota po polsku: przecinek dziesiętny, tysiące oddzielone spacją niełamliwą.
+
     NBSP a nie zwykła spacja — utrzymuje wyrównanie kolumn i nie myli
     parserów CSV / split() (które tnęły po zwykłej spacji).
     """
@@ -111,18 +113,9 @@ def _pit38_pitzg_count_position(year: int) -> int:
     return 69
 
 
-_COUNTRY_FULL_NAME = {
-    "US": "STANY ZJEDNOCZONE AMERYKI",
-    "CA": "KANADA",
-    "SE": "SZWECJA",
-    "IE": "IRLANDIA",
-    "DE": "NIEMCY",
-}
-
-
 def _country_full_name(code: str) -> str:
     """Pełna nazwa kraju do PIT/ZG poz. 6."""
-    return _COUNTRY_FULL_NAME.get(code, code)
+    return COUNTRY_FULL_NAME[code]
 
 
 def _papiery_header_destination(year: int) -> str:
@@ -140,17 +133,16 @@ def _pochodne_header_destination(year: int) -> str:
 def _papiery_country_breakdown(
     report: YearReport,
 ) -> dict[str, tuple[Decimal, Decimal]]:
-    """
-    Opłaty (event_type=fee) nie mają country attribution w tym modelu — sumują się
-    tylko w łącznych papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
-    """
-    from .country import derive_country
+    """Przychód i koszt papierów per kraj emitenta, do PIT/ZG.
 
+    Opłaty (event_type=fee) nie mają kraju — sumują się tylko w łącznych
+    papiery_wart_cost. Stąd Σ per-kraj net != łączny net (różnica = opłaty).
+    """
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
         if e.income_pln <= 0:
             continue
-        country = derive_country(e.symbol, e.currency)
+        country = e.country
         if country not in breakdown:
             breakdown[country] = [Decimal("0"), Decimal("0")]
         breakdown[country][0] += e.income_pln
@@ -462,7 +454,8 @@ def _render_pit38_filling_instructions(
 
 
 def _render_pitzg_attachments(report: YearReport) -> list[str]:
-    """
+    """Załączniki PIT/ZG: jeden na kraj sprzedanych papierów, plus kraje z samymi dywidendami jako niewymagane.
+
     Reguła prawna: PIT/ZG wymagany dla art. 27 ust. 8/9/9a, art. 30b ust. 5a/5b/5e/5f,
     art. 30c ust. 4/5, art. 30e ust. 8/9. NIE wymagany dla art. 30a (dywidendy).
     """
@@ -653,6 +646,7 @@ def generate_year_report(
             f"{_fmt(papiery_pl, 14)}"
         )
     lines.append("")
+    lines.extend(_render_stock_short_sales(report.stock_short_sales))
 
     lines.append("═" * 70)
     lines.append(f" Instrumenty pochodne — Rok {report.year}")
@@ -746,9 +740,7 @@ def generate_year_report(
             )
             lines.append("─" * 126)
 
-            from .country import upo_rate as _upo
-
-            country_upo = _upo(country_code)
+            country_upo = upo_rate(country_code)
 
             for e in sorted(events, key=lambda x: x.date):
                 # ROUND_HALF_UP explicit — must match calculator.py + models.to_pln,
@@ -792,27 +784,46 @@ def generate_year_report(
     return "\n".join(lines)
 
 
-def generate_positions_report(
-    positions: dict[tuple[str, str], list[FifoLot]],
-    year: int,
-) -> str:
-    lines: list[str] = [""]
-    lines.append("═" * 70)
-    lines.append(f" Pozycje otwarte na 31.12.{year} (przeniesione na {year + 1})")
-    lines.append("═" * 70)
+def _render_stock_short_sales(short_sales: list[ShortSale]) -> list[str]:
+    if not short_sales:
+        return []
+    lines = ["⚠ KRÓTKA SPRZEDAŻ AKCJI — sprzedaż bez posiadanych papierów (pozycja krótka):"]
+    for s in sorted(short_sales, key=lambda x: x.date):
+        lines.append(
+            f"    {s.date.isoformat():<12}{s.symbol:<16}{s.quantity:>10} szt. × {s.price:.2f} {s.currency}"
+        )
+    lines.append("  Ta sprzedaż wchodzi do PIT-38 dopiero w dniu odkupu, jako zdarzenie 'sell' z kosztem")
+    lines.append("  odkupu. Na rachunku bez marży to zwykle błąd zlecenia — sprawdź u brokera.")
     lines.append("")
-    lines.append(f"{'Instrument':<16}{'Konto':<16}{'Ilość':>10}{'Śr. koszt':>12}{'Waluta':>8}")
-    lines.append("─" * 70)
+    return lines
 
+
+def _render_positions_table(positions: dict[tuple[str, str], list[FifoLot]], price_header: str) -> list[str]:
+    lines = [f"{'Instrument':<16}{'Konto':<16}{'Ilość':>10}{price_header:>12}{'Waluta':>8}"]
+    lines.append("─" * 70)
     for (account_id, symbol), lots in sorted(positions.items()):
         total_qty = sum(lot.quantity for lot in lots)
         if total_qty == 0:
             continue
         total_cost = sum(lot.quantity * lot.price_per_unit for lot in lots)
-        avg_cost = total_cost / total_qty if total_qty else Decimal("0")
-        currency = lots[0].currency if lots else ""
+        avg_cost = total_cost / total_qty
+        currency = lots[0].currency
         lines.append(f"{symbol:<16}{account_id:<16}{total_qty:>10.2f}{avg_cost:>12.4f}{currency:>8}")
+    return lines
 
+
+def generate_positions_report(report: YearReport) -> str:
+    year = report.year
+    lines: list[str] = [""]
+    lines.append("═" * 70)
+    lines.append(f" Pozycje otwarte na 31.12.{year} (przeniesione na {year + 1})")
+    lines.append("═" * 70)
+    lines.append("")
+    lines.extend(_render_positions_table(report.open_positions, "Śr. koszt"))
+    if report.open_short_positions:
+        lines.append("")
+        lines.append(f"Krótkie pozycje otwarte na 31.12.{year} — rozliczą się w PIT-38 roku odkupu:")
+        lines.extend(_render_positions_table(report.open_short_positions, "Śr. cena"))
     lines.append("")
     return "\n".join(lines)
 
@@ -821,7 +832,8 @@ def generate_csv(
     reports: list[YearReport],
     output_path: str | Path,
 ) -> None:
-    """
+    """Write every event of every year to one CSV.
+
     Schema overload: dividend rows reuse trade columns. For Typ="dividend",
     "Przychód oryg./PLN" = gross dividend, "Koszt oryg./PLN" = withholding
     tax (NOT a cost). Filter by Typ before summing cost columns.
@@ -905,11 +917,7 @@ def generate_csv(
     Path(output_path).write_text(output.getvalue(), encoding="utf-8")
 
 
-def write_reports(
-    reports: list[YearReport],
-    positions: dict[tuple[str, str], list[FifoLot]],
-    output_dir: str | Path,
-) -> list[Path]:
+def write_reports(reports: list[YearReport], output_dir: str | Path) -> list[Path]:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -917,7 +925,7 @@ def write_reports(
 
     for report in reports:
         text = generate_year_report(report, all_reports=reports)
-        text += generate_positions_report(positions, report.year)
+        text += generate_positions_report(report)
 
         path = output_dir / f"pit_{report.year}.txt"
         path.write_text(text, encoding="utf-8")

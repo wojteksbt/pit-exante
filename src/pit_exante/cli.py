@@ -1,11 +1,10 @@
-#!/usr/bin/env python3
-
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
+from . import nbp
 from .calculator import calculate
 from .report import write_reports
 
@@ -18,6 +17,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "--transactions",
         default="data/transactions.json",
         help="Path to transactions JSON file (default: data/transactions.json)",
+    )
+    parser.add_argument(
+        "--symbols",
+        help="Instrument metadata JSON (default: symbols.json next to the transactions file)",
+    )
+    parser.add_argument(
+        "--overrides",
+        help="Manual symbolType overrides JSON (default: symbol_overrides.json next to the transactions file)",
+    )
+    parser.add_argument(
+        "--nbp-cache",
+        help="NBP rate cache, read and updated (default: nbp_cache.json next to the transactions file)",
     )
     parser.add_argument(
         "--output",
@@ -40,9 +51,17 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Error: transactions file not found: {transactions_path}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"Loading transactions from {transactions_path}...")
-    reports, positions = calculate(transactions_path)
+    data_dir = transactions_path.parent
+    nbp.use_cache(Path(args.nbp_cache) if args.nbp_cache else data_dir / "nbp_cache.json")
 
+    print(f"Loading transactions from {transactions_path}...")
+    reports, positions = calculate(
+        transactions_path,
+        symbols_path=Path(args.symbols) if args.symbols else None,
+        overrides_path=Path(args.overrides) if args.overrides else None,
+    )
+
+    all_reports = reports
     if args.year:
         reports = [r for r in reports if r.year == args.year]
         if not reports:
@@ -59,8 +78,12 @@ def main(argv: list[str] | None = None) -> None:
         print(f"    Dividends gross:   {report.dividends_income_pln:>12,.2f} PLN")
         print(f"    Div tax withheld:  {report.dividends_tax_paid_pln:>12,.2f} PLN")
         print(f"    Div tax to pay:    {report.dividends_tax_to_pay_pln:>12,.2f} PLN")
+        for short in report.stock_short_sales:
+            print(
+                f"    WARNING: stock short sale {short.symbol} {short.quantity} on {short.date} (see report)"
+            )
 
-    written = write_reports(reports, positions, args.output)
+    written = write_reports(reports, args.output)
     print(f"\nWritten {len(written)} files to {args.output}/:")
     for p in written:
         print(f"  {p}")
@@ -71,6 +94,11 @@ def main(argv: list[str] | None = None) -> None:
             total_qty = sum(lot.quantity for lot in lots)
             if total_qty > 0:
                 print(f"  {symbol:<16} {account_id:<16} qty={total_qty}")
+    shorts = all_reports[-1].open_short_positions if all_reports else {}
+    if shorts:
+        print(f"\nOpen short positions ({len(shorts)} instruments):")
+        for (account_id, symbol), lots in sorted(shorts.items()):
+            print(f"  {symbol:<16} {account_id:<16} qty=-{sum(lot.quantity for lot in lots)}")
 
 
 if __name__ == "__main__":

@@ -1,29 +1,26 @@
 """Tests for FIFO engine."""
 
-import sys
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
-from pit_exante.fifo import FifoEngine, _pln
+from pit_exante.fifo import FifoEngine
+from pit_exante.models import to_pln
 
 
 class TestPln:
     """Test PLN conversion and rounding."""
 
     def test_basic_conversion(self):
-        assert _pln(Decimal("100"), Decimal("4.0")) == Decimal("400.00")
+        assert to_pln(Decimal("100"), Decimal("4.0")) == Decimal("400.00")
 
     def test_rounds_to_grosze(self):
         # 100.555 * 1 = 100.555 → rounds to 100.56 (ROUND_HALF_UP)
-        assert _pln(Decimal("100.555"), Decimal("1")) == Decimal("100.56")
+        assert to_pln(Decimal("100.555"), Decimal("1")) == Decimal("100.56")
 
     def test_small_amount(self):
-        assert _pln(Decimal("0.01"), Decimal("4.0")) == Decimal("0.04")
+        assert to_pln(Decimal("0.01"), Decimal("4.0")) == Decimal("0.04")
 
 
 class TestFifoBuySell:

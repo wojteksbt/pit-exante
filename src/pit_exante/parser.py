@@ -7,21 +7,23 @@ from pathlib import Path
 
 from .models import BARE_CURRENCIES, Transaction
 
-# Last-resort suffix fallback for symbol-leg rows that have no TRADE cash leg
-# in the dataset. Only trust mono-currency exchanges.
-# .TMX intentionally excluded — Toronto lists both CAD-class (GACRUX, TRUST.UN) and
-# USD-class (ALNAIR/U, FUND.U) instruments; the cash-leg map is authoritative.
+# Fallback for instrument rows whose order has no cash leg. Only exchanges
+# where every listing settles in one currency belong here: Toronto (.TMX)
+# lists both CAD and USD classes, so its rows must get the cash-leg currency.
 _EXCHANGE_CURRENCY: dict[str, str] = {
     ".NYSE": "USD",
     ".NASDAQ": "USD",
     ".ARCA": "USD",
     ".BATS": "USD",
+    ".AMEX": "USD",
+    ".US": "USD",
     ".SOMX": "SEK",
 }
 
 
 def _build_orderid_currency_map(raw: list[dict]) -> dict[str, str]:
-    """
+    """Map each TRADE order to the currency of its cash leg.
+
     Each TRADE order in Exante has paired rows with the same orderId: the
     instrument leg (asset = symbolId) and the cash leg (asset is a bare
     currency). The cash leg's asset is the empirical settlement currency.
@@ -46,16 +48,14 @@ def _derive_currency(
     symbol_id: str | None,
     orderid_currency_map: dict[str, str] | None = None,
     order_id: str | None = None,
-) -> str:
+) -> str | None:
     if asset in BARE_CURRENCIES:
         return asset
 
     # Forex: EUR/USD.E.FX → settlement in USD
     if asset.endswith(".FX"):
         parts = asset.split("/")
-        if len(parts) == 2:
-            return parts[1].split(".")[0]
-        return "USD"
+        return parts[1].split(".")[0] if len(parts) == 2 else None
 
     if orderid_currency_map and order_id and order_id in orderid_currency_map:
         return orderid_currency_map[order_id]
@@ -69,7 +69,7 @@ def _derive_currency(
             if symbol_id.endswith(suffix):
                 return currency
 
-    return "USD"
+    return None
 
 
 def _parse_date(value: str | None) -> date | None:

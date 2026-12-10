@@ -1,4 +1,5 @@
-"""
+"""STOCK vs CFD (security vs derivative) from Exante's symbolType, with manual overrides for delisted symbols.
+
 FX is intentionally NOT in EXANTE_TYPE_TO_KIND. Manual currency exchange at
 broker (EUR/USD.E.FX with sum=0 P&L, only commission booked) is handled
 directly in calculator.py — the resulting fee event gets kind=SECURITY because
@@ -34,9 +35,9 @@ def get_symbol_type(
     if symbol_id in overrides:
         return overrides[symbol_id]
     raise UnknownInstrumentError(
-        f"Symbol {symbol_id!r} not in metadata (data/symbols.json) nor overrides "
-        f"(config/symbol_overrides.json). Run download_transactions.py to refresh "
-        f"metadata, or add manually to overrides."
+        f"Symbol {symbol_id!r} not in metadata (symbols.json) nor overrides "
+        f"(symbol_overrides.json), both next to the transactions file. Run "
+        f"pit-exante-download to refresh metadata, or add the symbol to the overrides."
     )
 
 

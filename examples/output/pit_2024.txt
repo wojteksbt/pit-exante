@@ -1,0 +1,173 @@
+══════════════════════════════════════════════════════════════════════
+ Papiery wartościowe — Rok 2024
+ → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23)
+══════════════════════════════════════════════════════════════════════
+
+PRZYCHÓD:                                          8 778,88 PLN
+KOSZTY UZYSKANIA PRZYCHODU:                        7 140,87 PLN
+DOCHÓD / STRATA:                                   1 638,01 PLN
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Typ               Instrument        Przychód PLN     Koszt PLN   Zysk/Strata
+────────────────────────────────────────────────────────────────────────────────────────────────────
+2024-08-20  sell              ACME.NYSE             8 778,88      7 140,87      1 638,01
+────────────────────────────────────────────────────────────────────────────────────────────────────
+RAZEM                                               8 778,88      7 140,87      1 638,01
+
+══════════════════════════════════════════════════════════════════════
+ Instrumenty pochodne — Rok 2024
+ → PIT-38 sekcja C wiersz 2 'Inne przychody' (poz. 22-23, sumują z papierami)
+══════════════════════════════════════════════════════════════════════
+
+(brak transakcji w tym roku)
+
+══════════════════════════════════════════════════════════════════════
+ SUMA PIT-38 (kontrola) — Rok 2024
+══════════════════════════════════════════════════════════════════════
+PRZYCHÓD ŁĄCZNIE (wiersz 1 + 3):                   8 778,88 PLN
+KOSZTY ŁĄCZNIE:                                    7 140,87 PLN
+DOCHÓD / STRATA:                                   1 638,01 PLN
+PODATEK (19% od dochodu):                            311,00 PLN
+
+══════════════════════════════════════════════════════════════════════
+ Dywidendy zagraniczne — Rok 2024
+ → PIT-38 sekcja G + załącznik PIT/ZG
+══════════════════════════════════════════════════════════════════════
+
+DYWIDENDY BRUTTO (do wyliczenia poz. 45):                 913,92 PLN
+PODATEK POBRANY U ŹRÓDŁA (informacyjnie):             206,21 PLN
+PODATEK POLSKI 19%:                                   173,63 PLN  → poz. 45
+PODATEK DO ODLICZENIA (per-UPO cap):                  137,08 PLN  → poz. 46
+DO ZAPŁATY W POLSCE:                                   36,55 PLN  → poz. 47
+
+Kraj: Kanada (CA)
+  Brutto:       691,24 PLN | Podatek źródło:       172,81 PLN | Podatek PL 19%:       131,33 PLN | Do odliczenia:       103,68 PLN | Do zapłaty:        27,65 PLN
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Podatek PL 19%       Cap UPO   Do odliczenia
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2024-04-15  MAPLE.TMX           120.00  CAD        349,28           87,32           66,36         52,39           52,39
+2024-10-15  MAPLE.TMX           120.00  CAD        341,96           85,49           64,97         51,29           51,29
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Kraj: USA (US)
+  Brutto:       222,68 PLN | Podatek źródło:        33,40 PLN | Podatek PL 19%:        42,30 PLN | Do odliczenia:        33,40 PLN | Do zapłaty:         8,90 PLN
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Podatek PL 19%       Cap UPO   Do odliczenia
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+2024-06-13  GLOBEX.NASDAQ        27.00  USD        108,92           16,34           20,69         16,34           16,34
+2024-12-12  GLOBEX.NASDAQ        28.00  USD        113,76           17,06           21,61         17,06           17,06
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+══════════════════════════════════════════════════════════════════════
+ INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok 2024
+══════════════════════════════════════════════════════════════════════
+
+▌ SEKCJA A — Cel złożenia
+    poz. 6 (Cel):            1 = pierwsze złożenie  |  2 = korekta
+    poz. 7 (Rodzaj korekty): 1 = art. 81 OP (zwykła) — TYLKO jeśli korekta
+
+▌ SEKCJA C — Dochody/straty z papierów wartościowych (art. 30b ust. 1)
+    Wiersz 2 'Inne przychody':
+      poz. 22 (Przychód):           8 778,88 PLN
+      poz. 23 (Koszty):             7 140,87 PLN
+    Wiersz 3 'Razem':
+      poz. 24 (Suma przychód):      8 778,88 PLN
+      poz. 25 (Suma koszty):        7 140,87 PLN
+      poz. 26 (Dochód):             1 638,01 PLN
+      poz. 27 (Strata):         puste
+
+▌ SEKCJA D — Obliczenie zobowiązania (art. 30b ust. 1)
+    poz. 28 (Straty z lat ubiegłych): puste — patrz uwaga ↓
+    poz. 29 (Podstawa, do pełnych zł):  1638 PLN
+    poz. 30 (Stawka):                    19%
+    poz. 31 (Podatek 19%):                    311,22 PLN
+    poz. 32 (Podatek za granicą art. 30b ust. 5a/5b): 0,00 PLN
+    poz. 33 (Podatek należny, do pełnych zł):        311 PLN
+
+▌ STRATY Z LAT UBIEGŁYCH (art. 9 ust. 3 ustawy o PIT) — poz. 28
+    Dochód PIT-38 z art. 30b można pomniejszyć o stratę z 5 poprzednich
+    lat podatkowych (z TEGO SAMEGO źródła — kapitały pieniężne).
+
+    W oknie 2019–2023 kalkulator widzi:
+      · 2019: brak danych w kalkulatorze
+      · 2020: brak danych w kalkulatorze
+      · 2021: brak danych w kalkulatorze
+      · 2022: brak danych w kalkulatorze
+      · 2023: strata 3 461,00 PLN  → max 50% = 1 730,50 PLN
+
+    Suma propozycji (50%/rok klasycznie): 1 730,50 PLN
+    Wartość poz. 28 ≤ dochód za ten rok (1 638,01 PLN)
+    (odliczenie nie może wytworzyć nowej straty).
+
+    Tryb 5 mln (od 2019): jednorazowo do 5 000 000 PLN ze straty
+    jednego roku; stratę poniżej tej kwoty można więc odliczyć w całości naraz.
+
+    UWAGA — czego kalkulator nie wie:
+      · strat z lat przed 2023
+      · strat z innych brokerów / papierów PL
+      · ile straty już rozliczyłeś w poprzednich latach
+    Wartość poz. 28 jest decyzją podatnika.
+
+▌ SEKCJA G — Zryczałtowany podatek od dywidend zagr. (art. 30a)
+    poz. 45 (Zryczałt. podatek 19%):            173,63 PLN
+    poz. 46 (Podatek za granicą do odl.):       137,08 PLN
+      UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),
+             NIE faktyczny podatek u źródła pobrany (      206,21 PLN)
+    poz. 47 (Różnica do zapłaty):                36,55 PLN
+      Zaokrąglić DO PEŁNYCH GROSZY w górę
+      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)
+
+▌ POZYCJA 49 — PODATEK DO ZAPŁATY
+    = poz. 33 (311 zł) + poz. 47 (       36,55 zł)
+    =       347,55 PLN
+
+▌ SEKCJA L — Załączniki
+    poz. 69 (Liczba załączników PIT/ZG): 1
+
+══════════════════════════════════════════════════════════════════════
+ ZAŁĄCZNIKI PIT/ZG — Rok 2024
+══════════════════════════════════════════════════════════════════════
+
+▌ PIT/ZG #1 — STANY ZJEDNOCZONE AMERYKI (US) — WYMAGANY
+   Powód: papiery wartościowe sprzedane w tym kraju
+          → art. 30b ust. 5a/5b ustawy o PIT
+
+   Sekcja A — Dane identyfikacyjne podatnika:
+     Imię, nazwisko, data urodzenia, NIP/PESEL — Twoje dane
+
+   Sekcja B — Państwo:
+     poz. 6 (Państwo): STANY ZJEDNOCZONE AMERYKI
+     poz. 7 (Kod):     US
+
+   Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
+     poz. 29 (Dochód art. 30b ust. 5a/5b):      1 638,01 PLN
+     poz. 30 (Podatek za granicą):           0,00 PLN
+        (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
+     poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
+     poz. 32 (Podatek za granicą od poz. 31):                puste
+
+   Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
+
+▌ KANADA (CA) — PIT/ZG NIE WYMAGANY
+   Powód: tylko dywidendy z KANADA (art. 30a ust. 1 pkt 1)
+          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a
+   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.
+
+   Per kraj (informacyjnie):
+     · brutto:                   691,24 PLN
+     · podatek u źródła:         172,81 PLN
+     · do odliczenia:            103,68 PLN
+     · do zapłaty:                27,65 PLN
+
+══════════════════════════════════════════════════════════════════════
+ Pozycje otwarte na 31.12.2024 (przeniesione na 2025)
+══════════════════════════════════════════════════════════════════════
+
+Instrument      Konto                Ilość   Śr. koszt  Waluta
+──────────────────────────────────────────────────────────────────────
+ACME.NYSE       ABC1234              25.00    120.0000     USD
+GLOBEX.NASDAQ   ABC1234             200.00     30.5500     USD
+MAPLE.TMX       ABC1234             300.00     18.2000     CAD

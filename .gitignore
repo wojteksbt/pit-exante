@@ -1,27 +1,17 @@
 .env
-data/
-output/
+/data/
+/output/
+/prywatne/
 __pycache__/
 *.pyc
 .DS_Store
 .pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv
+.venv.nosync/
+.claude/
 
-# Defensive: block broker/tax exports anywhere in the tree
 *.csv
 *.pdf
 *.xlsx
-
-# Personal working files — never commit
-docs/internal/
-docs/legal/
-tests/personal/
-.personal-amounts
-
-# Claude Code
-.claude/
-
-# Python build artifacts
-*.egg-info/
-
-.venv
-.venv.nosync/

@@ -4,12 +4,16 @@ import json
 import logging
 import re
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from typing import assert_never
+from zoneinfo import ZoneInfo
 
 from .classifier import classify
-from .country import UnknownCountryError, derive_country, is_below_upo_threshold, upo_rate
+from .country import UnknownCountryError, derive_country, is_below_upo_threshold, require_known, upo_rate
 from .fifo import FifoEngine
 from .models import (
     BARE_CURRENCIES,
@@ -17,9 +21,11 @@ from .models import (
     CountryDividend,
     DividendEvent,
     InstrumentKind,
+    ShortSale,
     TaxCategory,
     TaxEvent,
     Transaction,
+    UnknownCurrencyError,
     UnknownInstrumentError,
     YearReport,
     to_pln,
@@ -41,17 +47,16 @@ def _load_kind_lookup(
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
 ) -> tuple[dict, dict]:
-    """
+    """Load instrument metadata and manual symbolType overrides, by default from the transactions' directory.
 
-    Falls back to empty dicts if files don't exist (test fixtures or stale data) —
-    classify_event_kind handles missing entries by raising UnknownInstrumentError
-    only for symbols that actually need classification.
+    A missing file yields an empty dict: only a symbol that needs classifying
+    and is in neither raises UnknownInstrumentError.
     """
-    project_root = Path(transactions_path).parent.parent
+    data_dir = Path(transactions_path).parent
     if symbols_path is None:
-        symbols_path = project_root / "data" / "symbols.json"
+        symbols_path = data_dir / "symbols.json"
     if overrides_path is None:
-        overrides_path = project_root / "config" / "symbol_overrides.json"
+        overrides_path = data_dir / "symbol_overrides.json"
 
     symbols: dict = {}
     if symbols_path.exists():
@@ -70,11 +75,7 @@ def _classify_event_kind(
     symbols: dict,
     overrides: dict,
 ) -> InstrumentKind:
-    """Determine InstrumentKind for a TaxEvent.
-
-    - event_type == "fee" → SECURITY (broker commission, includes .FX fees
-      and generic FEE entries — all reduce papiery wartościowe income)
-    """
+    """Fees (including currency-conversion commissions) count as securities costs."""
     if event.event_type in ("rollover_cost", "rollover_income"):
         return InstrumentKind.DERIVATIVE
     if event.event_type == "fee":
@@ -97,20 +98,22 @@ def _effective_date(t: Transaction) -> date:
     return _timestamp_date(t)
 
 
-# Polish timezone: CET (UTC+1) / CEST (UTC+2). Using CET as conservative
-# default — the 1h difference vs CEST doesn't cross midnight for any
-# Exante transaction in the dataset (market hours are daytime).
-_TZ_POLAND = timezone(timedelta(hours=1))
+_TZ_POLAND = ZoneInfo("Europe/Warsaw")
 
 
 def _timestamp_date(t: Transaction) -> date:
-    """
+    """Polish calendar date of the booking timestamp — the date dividends and their tax are dated by.
 
-    Exante rozliczenia use timestamp date for dividends and tax events,
-    not the valueDate (payment date). This affects year assignment and NBP rates.
-
+    The broker's own tax statements date them this way, not by valueDate
+    (the payment date); see ADR-0003.
     """
     return datetime.fromtimestamp(t.timestamp / 1000, tz=_TZ_POLAND).date()
+
+
+def _require_currency(t: Transaction) -> str:
+    if t.currency is None:
+        raise UnknownCurrencyError(t)
+    return t.currency
 
 
 def _build_commission_map(transactions: list[Transaction]) -> dict[str, Decimal]:
@@ -122,7 +125,7 @@ def _build_commission_map(transactions: list[Transaction]) -> dict[str, Decimal]
 
 
 def _build_settlement_value_map(transactions: list[Transaction]) -> dict[str, Decimal]:
-    """
+    """Traded value per order, taken from its cash leg.
 
     Exante cash legs contain the actual settlement amount which may differ
     slightly from qty × transactionPrice due to execution price precision.
@@ -153,7 +156,7 @@ def _build_settlement_value_map(transactions: list[Transaction]) -> dict[str, De
 
 
 def _build_execution_date_map(transactions: list[Transaction]) -> dict[str, date]:
-    """
+    """Execution date per order.
 
     Exante COMMISSION valueDate is the trade execution date (T+0),
     while TRADE valueDate is the settlement date (T+2 for US stocks).
@@ -165,18 +168,36 @@ def _build_execution_date_map(transactions: list[Transaction]) -> dict[str, date
     return exec_dates
 
 
-def _fx_commission_event(
-    t: Transaction,
-    execution_date_map: dict[str, date],
-    commission_map: dict[str, Decimal],
-) -> TaxEvent | None:
-    exec_date = execution_date_map.get(t.order_id) if t.order_id else None
-    tx_date = exec_date or _effective_date(t)
-    commission = commission_map.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
+@dataclass
+class _Orders:
+    commission: dict[str, Decimal]
+    execution_date: dict[str, date]
+    settlement_value: dict[str, Decimal]
+
+    @classmethod
+    def index(cls, transactions: list[Transaction]) -> _Orders:
+        return cls(
+            commission=_build_commission_map(transactions),
+            execution_date=_build_execution_date_map(transactions),
+            settlement_value=_build_settlement_value_map(transactions),
+        )
+
+    def trade_date(self, t: Transaction) -> date:
+        exec_date = self.execution_date.get(t.order_id) if t.order_id else None
+        return exec_date or _effective_date(t)
+
+    def commission_of(self, t: Transaction) -> Decimal:
+        return self.commission.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
+
+
+def _fx_commission_event(t: Transaction, orders: _Orders) -> TaxEvent | None:
+    commission = orders.commission_of(t)
     if commission <= 0:
         return None
     assert t.symbol_id is not None
-    nbp_rate = get_rate(t.currency, tx_date)
+    currency = _require_currency(t)
+    tx_date = orders.trade_date(t)
+    nbp_rate = get_rate(currency, tx_date)
     return TaxEvent(
         date=tx_date,
         symbol=t.symbol_id,
@@ -186,10 +207,99 @@ def _fx_commission_event(
         cost_original=commission,
         income_pln=Decimal("0"),
         cost_pln=to_pln(commission, nbp_rate),
-        currency=t.currency,
+        currency=currency,
         nbp_rate=nbp_rate,
         details=f"FX exchange commission: {t.symbol_id}",
     )
+
+
+def _handle_trade(
+    t: Transaction,
+    kind: InstrumentKind,
+    orders: _Orders,
+    fifo: FifoEngine,
+    tax_events: list[TaxEvent],
+    stock_short_sales: list[ShortSale],
+) -> None:
+    assert t.symbol_id is not None
+    assert t.transaction_price is not None
+    currency = _require_currency(t)
+    account = _normalize_account(t.account_id)
+    tx_date = orders.trade_date(t)
+    commission = orders.commission_of(t)
+    nbp_rate = get_rate(currency, tx_date)
+    quantity = abs(t.sum)
+
+    # A security's cash leg is the exact traded value; a CFD's is only the P&L difference.
+    settlement = orders.settlement_value.get(t.order_id) if t.order_id else None
+    if kind == InstrumentKind.SECURITY and settlement:
+        price = settlement / quantity
+    else:
+        price = t.transaction_price
+
+    if t.sum > 0:
+        if fifo.has_short_position(account, t.symbol_id):
+            tax_events.append(
+                fifo.buy_to_close(
+                    account_id=account,
+                    symbol=t.symbol_id,
+                    buy_date=tx_date,
+                    quantity=quantity,
+                    buy_price=price,
+                    currency=currency,
+                    commission=commission,
+                    nbp_rate_buy=nbp_rate,
+                )
+            )
+        else:
+            fifo.buy(
+                account_id=account,
+                symbol=t.symbol_id,
+                buy_date=tx_date,
+                quantity=quantity,
+                price_per_unit=price,
+                currency=currency,
+                commission=commission,
+                nbp_rate=nbp_rate,
+            )
+        return
+
+    if fifo.has_long_position(account, t.symbol_id):
+        tax_events.append(
+            fifo.sell(
+                account_id=account,
+                symbol=t.symbol_id,
+                sell_date=tx_date,
+                quantity=quantity,
+                sell_price=price,
+                currency=currency,
+                sell_commission=commission,
+                nbp_rate_sell=nbp_rate,
+            )
+        )
+        return
+
+    fifo.sell_short(
+        account_id=account,
+        symbol=t.symbol_id,
+        sell_date=tx_date,
+        quantity=quantity,
+        sell_price=price,
+        currency=currency,
+        commission=commission,
+        nbp_rate=nbp_rate,
+    )
+    if kind == InstrumentKind.SECURITY:
+        stock_short_sales.append(
+            ShortSale(
+                date=tx_date,
+                symbol=t.symbol_id,
+                account_id=account,
+                quantity=quantity,
+                price=price,
+                currency=currency,
+            )
+        )
 
 
 def _handle_corporate_action(
@@ -199,13 +309,9 @@ def _handle_corporate_action(
     tax_events: list[TaxEvent],
     processed_uuids: set[str],
 ) -> None:
-    """
+    """Apply a reverse split or merger: old shares removed, new ones added, the fraction paid in cash.
 
-    Reverse split / merger pattern: original shares removed, new shares
-    added at a different ratio, with fractional residual paid in cash.
-    NBP rate from
-    fractional payout date (PitFx convention for cash leg).
-
+    The cash leg uses the NBP rate of its own payout date, as the broker's tax statement does.
     """
     assert t.symbol_id is not None
 
@@ -230,13 +336,11 @@ def _handle_corporate_action(
 
     removal_date = _effective_date(removal)
     fifo_acct_removal = _normalize_account(removal.account_id)
-    nbp_rate = get_rate(removal.currency, removal_date)
+    currency = _require_currency(removal)
+    nbp_rate = get_rate(currency, removal_date)
     cash_amount = Decimal(str(fractional_cash.sum)) if fractional_cash else None
     cash_nbp = (
-        get_rate(
-            fractional_cash.currency if fractional_cash else removal.currency,
-            _effective_date(fractional_cash) if fractional_cash else removal_date,
-        )
+        get_rate(_require_currency(fractional_cash), _effective_date(fractional_cash))
         if fractional_cash
         else nbp_rate
     )
@@ -248,7 +352,7 @@ def _handle_corporate_action(
         old_quantity=abs(removal.sum),
         new_quantity=addition.sum,
         fractional_cash=cash_amount,
-        currency=removal.currency,
+        currency=currency,
         nbp_rate=cash_nbp,
     )
     tax_events.extend(events)
@@ -262,6 +366,7 @@ def _handle_tax_withheld(
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
     tax_to_dividend_map: dict[str, DividendEvent],
     unlinked_tax_entries: list[Transaction],
+    country_of: Callable[[str, str | None], str],
 ) -> None:
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
@@ -319,7 +424,7 @@ def _handle_tax_withheld(
         return
 
     if symbol not in dividend_txns_by_symbol:
-        if derive_country(symbol, currency=t.currency) == "??":
+        if country_of(symbol, t.currency) == "??":
             raise UnknownCountryError(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
@@ -426,7 +531,7 @@ def _handle_tax_withheld(
             currency=t.currency,
             nbp_rate=nbp_rate,
             comment=t.comment,
-            country=derive_country(symbol, currency=t.currency),
+            country=country_of(symbol, t.currency),
         )
     else:
         div_event = DividendEvent(
@@ -440,13 +545,13 @@ def _handle_tax_withheld(
             currency=t.currency,
             nbp_rate=nbp_rate,
             comment=t.comment,
-            country=derive_country(symbol, currency=t.currency),
+            country=country_of(symbol, t.currency),
         )
     dividend_events.append(div_event)
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
-    """
+    """Symbol named in a dividend or US TAX recalculation comment, or None for a recalculation of the whole year.
 
     Examples:
       '40 shares ExD 2024-03-04 PD 2024-03-15 dividend ACME.NYSE 10.00 USD ...'
@@ -472,7 +577,7 @@ def _match_tax_by_timestamp(
     max_delta_ms: int = 60_000,
     symbol_override: str | None = None,
 ) -> bool:
-    """
+    """Add the tax to the dividend of the same symbol booked closest in time; False when none is in the window.
 
     Exante emits TAX and DIVIDEND with nearly identical timestamps (within ms)
     but different valueDates.
@@ -503,19 +608,23 @@ def calculate(
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
 ) -> tuple[list[YearReport], dict]:
-    """
+    """Compute per-year PIT reports from an Exante transactions export.
 
-    Returns (reports, open_positions) where open_positions is the FIFO state
-    at the end of processing.
+    Returns (reports, open_positions), open_positions being the FIFO long lots after the last transaction.
     """
     transactions = parse_transactions(transactions_path)
-    commission_map = _build_commission_map(transactions)
-    execution_date_map = _build_execution_date_map(transactions)
-    settlement_value_map = _build_settlement_value_map(transactions)
+    orders = _Orders.index(transactions)
+    symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
+    isin_by_symbol = {sid: (meta.get("identifiers") or {}).get("ISIN") for sid, meta in symbols.items()}
+
+    def country_of(symbol: str, currency: str | None) -> str:
+        return derive_country(symbol, currency, isin=isin_by_symbol.get(symbol))
 
     fifo = FifoEngine()
     tax_events: list[TaxEvent] = []
     dividend_events: list[DividendEvent] = []
+    stock_short_sales: list[ShortSale] = []
+    year_end: dict[int, tuple[dict, dict]] = {}
 
     dividend_by_uuid: dict[str, DividendEvent] = {}
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]] = defaultdict(list)
@@ -541,125 +650,40 @@ def calculate(
         ca_txns_by_symbol[sym].extend(txns)
 
     processed_uuids: set[str] = set()
+    current_year = _timestamp_date(transactions[0]).year if transactions else None
 
     for t in transactions:
+        assert current_year is not None
+        while _timestamp_date(t).year > current_year:
+            year_end[current_year] = fifo.snapshot()
+            current_year += 1
+
         if t.uuid in processed_uuids:
             continue
 
         category = classify(t)
 
         match category:
-            case TaxCategory.BUY:
+            case TaxCategory.BUY | TaxCategory.SELL:
                 if not is_instrument_trade(t):
                     continue
-
                 assert t.symbol_id is not None
-                assert t.transaction_price is not None
-
                 if t.asset.endswith(".FX"):
-                    fx_event = _fx_commission_event(t, execution_date_map, commission_map)
+                    fx_event = _fx_commission_event(t, orders)
                     if fx_event is not None:
                         tax_events.append(fx_event)
                     continue
+                kind = classify_kind(t.symbol_id, symbols, overrides)
+                _handle_trade(t, kind, orders, fifo, tax_events, stock_short_sales)
 
-                fifo_acct = _normalize_account(t.account_id)
-                exec_date = execution_date_map.get(t.order_id) if t.order_id else None
-                tx_date = exec_date or _effective_date(t)
-
-                commission = commission_map.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
-                nbp_rate = get_rate(t.currency, tx_date)
-
-                # Use settlement value from cash leg for accurate price
-                # But NOT for CFDs where cash leg is just P&L differential
-                settlement = settlement_value_map.get(t.order_id)
-                notional = t.sum * t.transaction_price
-                if settlement and settlement > notional * Decimal("0.5"):
-                    effective_price = settlement / t.sum
-                else:
-                    effective_price = t.transaction_price
-
-                if fifo.has_short_position(fifo_acct, t.symbol_id):
-                    event = fifo.buy_to_close(
-                        account_id=fifo_acct,
-                        symbol=t.symbol_id,
-                        buy_date=tx_date,
-                        quantity=t.sum,
-                        buy_price=effective_price,
-                        currency=t.currency,
-                        commission=commission,
-                        nbp_rate_buy=nbp_rate,
-                    )
-                    tax_events.append(event)
-                else:
-                    fifo.buy(
-                        account_id=fifo_acct,
-                        symbol=t.symbol_id,
-                        buy_date=tx_date,
-                        quantity=t.sum,
-                        price_per_unit=effective_price,
-                        currency=t.currency,
-                        commission=commission,
-                        nbp_rate=nbp_rate,
-                    )
-
-            case TaxCategory.SELL:
-                if not is_instrument_trade(t):
-                    continue
-
-                assert t.symbol_id is not None
-                assert t.transaction_price is not None
-
-                if t.asset.endswith(".FX"):
-                    fx_event = _fx_commission_event(t, execution_date_map, commission_map)
-                    if fx_event is not None:
-                        tax_events.append(fx_event)
-                    continue
-
-                fifo_acct = _normalize_account(t.account_id)
-                exec_date = execution_date_map.get(t.order_id) if t.order_id else None
-                tx_date = exec_date or _effective_date(t)
-
-                commission = commission_map.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
-                nbp_rate = get_rate(t.currency, tx_date)
-
-                # Use settlement value from cash leg for accurate price
-                # But NOT for CFDs where cash leg is just P&L differential
-                settlement = settlement_value_map.get(t.order_id)
-                notional = abs(t.sum) * t.transaction_price
-                if settlement and settlement > notional * Decimal("0.5"):
-                    effective_price = settlement / abs(t.sum)
-                else:
-                    effective_price = t.transaction_price
-
-                if not fifo.has_long_position(fifo_acct, t.symbol_id):
-                    fifo.sell_short(
-                        account_id=fifo_acct,
-                        symbol=t.symbol_id,
-                        sell_date=tx_date,
-                        quantity=abs(t.sum),
-                        sell_price=effective_price,
-                        currency=t.currency,
-                        commission=commission,
-                        nbp_rate=nbp_rate,
-                    )
-                else:
-                    event = fifo.sell(
-                        account_id=fifo_acct,
-                        symbol=t.symbol_id,
-                        sell_date=tx_date,
-                        quantity=t.sum,
-                        sell_price=effective_price,
-                        currency=t.currency,
-                        sell_commission=commission,
-                        nbp_rate_sell=nbp_rate,
-                    )
-                    tax_events.append(event)
+            case TaxCategory.COMMISSION:
+                pass  # folded into its trade through _Orders.commission
 
             case TaxCategory.DIVIDEND:
                 tx_date = _timestamp_date(t)
-                nbp_rate = get_rate(t.currency, tx_date)
+                currency = _require_currency(t)
+                nbp_rate = get_rate(currency, tx_date)
                 symbol = t.symbol_id or t.asset
-                country = derive_country(symbol, currency=t.currency)
 
                 div_event = DividendEvent(
                     date=tx_date,
@@ -669,10 +693,10 @@ def calculate(
                     gross_amount_pln=to_pln(t.sum, nbp_rate),
                     tax_withheld=Decimal("0"),
                     tax_withheld_pln=Decimal("0"),
-                    currency=t.currency,
+                    currency=currency,
                     nbp_rate=nbp_rate,
                     comment=t.comment or "",
-                    country=country,
+                    country=country_of(symbol, currency),
                 )
                 dividend_events.append(div_event)
                 dividend_by_uuid[t.uuid] = div_event
@@ -688,6 +712,7 @@ def calculate(
                     dividend_txns_by_symbol,
                     tax_to_dividend_map,
                     unlinked_tax_entries,
+                    country_of,
                 )
 
             case TaxCategory.SPLIT:
@@ -712,45 +737,13 @@ def calculate(
             case TaxCategory.CORPORATE_ACTION:
                 _handle_corporate_action(t, ca_txns_by_symbol, fifo, tax_events, processed_uuids)
 
-            case TaxCategory.ROLLOVER_COST:
-                tx_date = _effective_date(t)
-                nbp_rate = get_rate(t.currency, tx_date)
-                event = TaxEvent(
-                    date=tx_date,
-                    symbol=t.symbol_id or "ROLLOVER",
-                    account_id=t.account_id,
-                    event_type="rollover_cost",
-                    income_original=Decimal("0"),
-                    cost_original=abs(t.sum),
-                    income_pln=Decimal("0"),
-                    cost_pln=to_pln(abs(t.sum), nbp_rate),
-                    currency=t.currency,
-                    nbp_rate=nbp_rate,
-                    details=f"Rollover cost: {t.sum} {t.currency} — {t.comment or ''}",
-                )
-                tax_events.append(event)
-
-            case TaxCategory.ROLLOVER_INCOME:
-                tx_date = _effective_date(t)
-                nbp_rate = get_rate(t.currency, tx_date)
-                event = TaxEvent(
-                    date=tx_date,
-                    symbol=t.symbol_id or "ROLLOVER",
-                    account_id=t.account_id,
-                    event_type="rollover_income",
-                    income_original=t.sum,
-                    cost_original=Decimal("0"),
-                    income_pln=to_pln(t.sum, nbp_rate),
-                    cost_pln=Decimal("0"),
-                    currency=t.currency,
-                    nbp_rate=nbp_rate,
-                    details=f"Rollover income: {t.sum} {t.currency} — {t.comment or ''}",
-                )
-                tax_events.append(event)
+            case TaxCategory.ROLLOVER_COST | TaxCategory.ROLLOVER_INCOME:
+                tax_events.append(_rollover_event(t, category))
 
             case TaxCategory.FEE:
                 tx_date = _effective_date(t)
-                nbp_rate = get_rate(t.currency, tx_date)
+                currency = _require_currency(t)
+                nbp_rate = get_rate(currency, tx_date)
                 event = TaxEvent(
                     date=tx_date,
                     symbol=t.symbol_id or "FEE",
@@ -760,9 +753,9 @@ def calculate(
                     cost_original=abs(t.sum),
                     income_pln=Decimal("0"),
                     cost_pln=to_pln(abs(t.sum), nbp_rate),
-                    currency=t.currency,
+                    currency=currency,
                     nbp_rate=nbp_rate,
-                    details=f"Fee: {t.sum} {t.currency} — {t.comment or ''}",
+                    details=f"Fee: {t.sum} {currency} — {t.comment or ''}",
                 )
                 tax_events.append(event)
 
@@ -796,11 +789,18 @@ def calculate(
             case TaxCategory.SKIP:
                 pass
 
+            case _:
+                assert_never(category)
+
+    if current_year is not None:
+        year_end[current_year] = fifo.snapshot()
+
     # Deferred TAX matching: retry unlinked entries now that all dividends exist
     for t in unlinked_tax_entries:
         tx_date = _timestamp_date(t)
+        currency = _require_currency(t)
         tax_amount = abs(t.sum)
-        nbp_rate = get_rate(t.currency, tx_date)
+        nbp_rate = get_rate(currency, tx_date)
         tax_pln = to_pln(tax_amount, nbp_rate)
         if not _match_tax_by_timestamp(t, tax_amount, tax_pln, dividend_txns_by_symbol):
             symbol = t.symbol_id or "TAX_UNLINKED"
@@ -812,22 +812,20 @@ def calculate(
                 gross_amount_pln=Decimal("0"),
                 tax_withheld=tax_amount,
                 tax_withheld_pln=tax_pln,
-                currency=t.currency,
+                currency=currency,
                 nbp_rate=nbp_rate,
                 comment=t.comment or f"Unlinked TAX for {symbol}",
-                country=derive_country(symbol, currency=t.currency),
+                country=country_of(symbol, currency),
             )
             dividend_events.append(div_event)
 
     save_cache_if_dirty()
 
-    symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
     for event in tax_events:
         event.kind = _classify_event_kind(event, symbols, overrides)
 
-    # Fail-fast if a CFD pays dividend or symbol is
-    # unknown — book-keeping for either case requires manual decision and
-    # silent skip would produce a silently-wrong PIT.
+    # A CFD paying a dividend, or a dividend on an unknown instrument or from
+    # an unknown country, needs a manual decision; skipping it would file a wrong PIT.
     for div in dividend_events:
         if div.symbol in _SYNTHETIC_DIVIDEND_SYMBOLS:
             continue
@@ -837,8 +835,8 @@ def calculate(
             raise ValueError(
                 f"Unknown instrument {div.symbol} for dividend on "
                 f"{div.date.isoformat()} (account={div.account_id}). "
-                f"Add to data/symbols.json or "
-                f"config/symbol_overrides.json before running calculator. "
+                f"Add it to symbols.json or symbol_overrides.json "
+                f"next to the transactions file before running the calculator. "
                 f"({e})"
             ) from e
         if kind == InstrumentKind.DERIVATIVE:
@@ -848,18 +846,17 @@ def calculate(
                 f"doradcą — sekcja G (zwykła zagraniczna) vs sekcja C wiersz 3 "
                 f"(instrumenty pochodne). Po decyzji: dodaj override do code path."
             )
-        if div.country == "??":
-            raise UnknownCountryError(
-                f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})"
-            )
+        require_known(
+            div.country,
+            f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})",
+        )
 
     for event in tax_events:
-        if (
-            event.kind == InstrumentKind.SECURITY
-            and event.income_pln > 0
-            and derive_country(event.symbol, event.currency) == "??"
-        ):
-            raise UnknownCountryError(f"security sale {event.symbol} on {event.date.isoformat()}")
+        if event.kind == InstrumentKind.SECURITY and event.income_pln > 0:
+            event.country = require_known(
+                country_of(event.symbol, event.currency),
+                f"security sale {event.symbol} on {event.date.isoformat()}",
+            )
 
     # CFD net presentation: broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3)
     # reports derivatives net because the client never acquires the underlying;
@@ -877,15 +874,41 @@ def calculate(
             event.income_pln = Decimal("0")
             event.cost_pln = -pl
 
-    reports = _aggregate_by_year(tax_events, dividend_events)
-    positions = fifo.get_positions()
+    reports = _aggregate_by_year(tax_events, dividend_events, {s.date.year for s in stock_short_sales})
+    final = fifo.snapshot()
+    for report in reports:
+        report.open_positions, report.open_short_positions = year_end.get(report.year, final)
+        report.stock_short_sales = [s for s in stock_short_sales if s.date.year == report.year]
 
-    return reports, positions
+    return reports, fifo.get_positions()
+
+
+def _rollover_event(t: Transaction, category: TaxCategory) -> TaxEvent:
+    tx_date = _effective_date(t)
+    currency = _require_currency(t)
+    nbp_rate = get_rate(currency, tx_date)
+    amount = abs(t.sum)
+    amount_pln = to_pln(amount, nbp_rate)
+    is_cost = category == TaxCategory.ROLLOVER_COST
+    return TaxEvent(
+        date=tx_date,
+        symbol=t.symbol_id or "ROLLOVER",
+        account_id=t.account_id,
+        event_type="rollover_cost" if is_cost else "rollover_income",
+        income_original=Decimal("0") if is_cost else t.sum,
+        cost_original=amount if is_cost else Decimal("0"),
+        income_pln=Decimal("0") if is_cost else amount_pln,
+        cost_pln=amount_pln if is_cost else Decimal("0"),
+        currency=currency,
+        nbp_rate=nbp_rate,
+        details=f"Rollover {'cost' if is_cost else 'income'}: {t.sum} {currency} — {t.comment or ''}",
+    )
 
 
 def _aggregate_by_year(
     tax_events: list[TaxEvent],
     dividend_events: list[DividendEvent],
+    extra_years: set[int],
 ) -> list[YearReport]:
     tax_by_year: dict[int, list[TaxEvent]] = defaultdict(list)
     div_by_year: dict[int, list[DividendEvent]] = defaultdict(list)
@@ -894,7 +917,7 @@ def _aggregate_by_year(
     for e in dividend_events:
         div_by_year[e.date.year].append(e)
 
-    all_years = sorted(set(tax_by_year) | set(div_by_year))
+    all_years = sorted(set(tax_by_year) | set(div_by_year) | extra_years)
     reports: list[YearReport] = []
     for year in all_years:
         report = YearReport(year=year)

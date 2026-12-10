@@ -1,20 +1,19 @@
-"""Unit tests for download_transactions module — symbol metadata fetching."""
-
 from __future__ import annotations
 
 import json
-import sys
 from io import BytesIO
-from pathlib import Path
+from urllib.error import HTTPError
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT))
+import pytest
+
+from pit_exante import download
+
+HEADERS = download.auth_headers("key", "secret")
 
 
 class _FakeResponse:
-    def __init__(self, body: bytes, status: int = 200):
+    def __init__(self, body: bytes):
         self._body = body
-        self.status = status
 
     def __enter__(self):
         return self
@@ -27,57 +26,53 @@ class _FakeResponse:
 
 
 class TestFetchSymbolMetadata:
-    """fetch_symbol_metadata returns parsed JSON with symbolType."""
+    def test_returns_parsed_metadata(self, monkeypatch):
+        body = json.dumps({"symbolId": "ACME.US", "symbolType": "CFD", "currency": "USD"}).encode()
+        monkeypatch.setattr(download, "urlopen", lambda req: _FakeResponse(body))
 
-    def test_returns_symbolType_for_cfd(self, monkeypatch):
-        body = json.dumps(
-            {
-                "symbolId": "ARCTURUS.US",
-                "symbolType": "CFD",
-                "name": "Example Fund",
-                "currency": "USD",
-            }
-        ).encode()
+        result = download.fetch_symbol_metadata(HEADERS, "ACME.US")
 
-        def fake_urlopen(req):
-            return _FakeResponse(body)
-
-        import download_transactions
-
-        monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
-
-        result = download_transactions.fetch_symbol_metadata("ARCTURUS.US")
         assert result["symbolType"] == "CFD"
-        assert result["symbolId"] == "ARCTURUS.US"
+        assert result["symbolId"] == "ACME.US"
 
-    def test_returns_symbolType_for_stock(self, monkeypatch):
-        body = json.dumps(
-            {
-                "symbolId": "ARCTURUS.ARCA",
-                "symbolType": "STOCK",
-                "name": "Example Fund",
-            }
-        ).encode()
+    def test_sends_basic_auth(self, monkeypatch):
+        seen = {}
 
         def fake_urlopen(req):
-            return _FakeResponse(body)
+            seen["auth"] = req.get_header("Authorization")
+            return _FakeResponse(b"{}")
 
-        import download_transactions
+        monkeypatch.setattr(download, "urlopen", fake_urlopen)
+        download.fetch_symbol_metadata(HEADERS, "ACME.NYSE")
 
-        monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
-
-        result = download_transactions.fetch_symbol_metadata("ARCTURUS.ARCA")
-        assert result["symbolType"] == "STOCK"
+        assert seen["auth"] == "Basic a2V5OnNlY3JldA=="
 
     def test_404_returns_none(self, monkeypatch):
-        from urllib.error import HTTPError
-
         def fake_urlopen(req):
             raise HTTPError(req.full_url, 404, "Not Found", {}, BytesIO(b""))
 
-        import download_transactions
+        monkeypatch.setattr(download, "urlopen", fake_urlopen)
 
-        monkeypatch.setattr(download_transactions, "urlopen", fake_urlopen)
+        assert download.fetch_symbol_metadata(HEADERS, "DELISTED.X") is None
 
-        result = download_transactions.fetch_symbol_metadata("DELISTED.X")
-        assert result is None
+
+class TestMain:
+    def test_missing_credentials_exit_before_any_request(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(download.os, "environ", {})
+        monkeypatch.setattr(download, "urlopen", lambda req: pytest.fail("no request expected"))
+
+        with pytest.raises(SystemExit, match="EXANTE_API_KEY"):
+            download.main(["--data-dir", str(tmp_path / "data"), "--env-file", str(tmp_path / "none.env")])
+
+        assert not (tmp_path / "data").exists()
+
+    def test_empty_download_writes_nothing(self, tmp_path, monkeypatch):
+        env = tmp_path / ".env"
+        env.write_text("EXANTE_API_KEY=k\nEXANTE_SECRET=s\nEXANTE_ACCOUNT=ABC1234\n")
+        monkeypatch.setattr(download.os, "environ", {})
+        monkeypatch.setattr(download, "urlopen", lambda req: _FakeResponse(b"[]"))
+
+        with pytest.raises(SystemExit, match="0 transactions"):
+            download.main(["--data-dir", str(tmp_path / "data"), "--env-file", str(env)])
+
+        assert not (tmp_path / "data").exists()

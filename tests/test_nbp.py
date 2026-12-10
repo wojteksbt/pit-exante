@@ -1,16 +1,12 @@
 """Tests for NBP exchange rate module."""
 
 import json
-import sys
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from pit_exante import nbp
 from pit_exante.nbp import (
@@ -39,34 +35,56 @@ def _http_error(code: int) -> HTTPError:
     return HTTPError("http://test", code, "test", {}, None)
 
 
+@pytest.fixture
+def offline_cache(tmp_path, monkeypatch):
+    """A rate cache file with a few published NBP mid rates, and the API disabled."""
+    cache = tmp_path / "nbp_cache.json"
+    cache.write_text(
+        json.dumps(
+            {
+                "USD_2023-02-13": "4.4856",
+                "USD_2023-09-18": "4.3489",
+                "CAD_2024-02-05": "2.984",
+                "EUR_2025-09-15": "4.2476",
+            }
+        )
+    )
+    saved = (nbp._CACHE_PATH, nbp._cache, nbp._cache_loaded, nbp._cache_dirty)
+    nbp.use_cache(cache)
+    monkeypatch.setattr(nbp, "_fetch_from_api", lambda c, d: pytest.fail(f"network call for {c} {d}"))
+    yield cache
+    nbp._CACHE_PATH, nbp._cache, nbp._cache_loaded, nbp._cache_dirty = saved
+
+
+@pytest.mark.usefixtures("offline_cache")
 class TestGetRate:
-    """Rates looked up in the cache."""
+    """The rate for a transaction is the cached D-1 entry."""
 
     def test_pln_always_one(self):
         assert get_rate("PLN", date(2020, 1, 15)) == Decimal("1")
 
     def test_usd_rate_known(self):
-        # USD on 2023-02-14 → lookup 2023-02-13 = 4.4856
-        rate = get_rate("USD", date(2023, 2, 14))
-        assert rate == Decimal("4.4856")
+        assert get_rate("USD", date(2023, 2, 14)) == Decimal("4.4856")
 
     def test_usd_rate_known_2(self):
-        # USD on 2023-09-19 → lookup 2023-09-18 = 4.3489
-        rate = get_rate("USD", date(2023, 9, 19))
-        assert rate == Decimal("4.3489")
+        assert get_rate("USD", date(2023, 9, 19)) == Decimal("4.3489")
 
     def test_cad_rate(self):
-        rate = get_rate("CAD", date(2024, 2, 6))
-        assert rate == Decimal("2.984")
+        assert get_rate("CAD", date(2024, 2, 6)) == Decimal("2.984")
 
-    def test_sek_rate(self):
-        rate = get_rate("SEK", date(2023, 2, 14))
-        assert rate == Decimal("0.4292")
+    def test_eur_rate(self):
+        assert get_rate("EUR", date(2025, 9, 16)) == Decimal("4.2476")
 
     def test_case_insensitive(self):
-        rate1 = get_rate("usd", date(2023, 2, 14))
-        rate2 = get_rate("USD", date(2023, 2, 14))
-        assert rate1 == rate2
+        assert get_rate("usd", date(2023, 2, 14)) == get_rate("USD", date(2023, 2, 14))
+
+    def test_in_memory_cache_writes_no_file(self, tmp_path):
+        nbp.use_cache(None)
+        nbp._cache = {"USD_2023-02-13": "4.4856"}
+        nbp._cache_loaded = True
+        nbp._cache_dirty = True
+        nbp.save_cache_if_dirty()
+        assert list(tmp_path.iterdir()) == [tmp_path / "nbp_cache.json"]
 
 
 class TestFetchValidation:
@@ -101,7 +119,7 @@ class TestFetchValidation:
 
 
 class TestNbpApiAsAuthority:
-    """NBP API as authority — no holiday calendar, retry on 404."""
+    """NBP API decides what a business day is (ADR-0007): no holiday calendar, walk back on 404."""
 
     def test_invalid_currency_raises(self):
         with pytest.raises(ValueError, match="Unsupported currency"):

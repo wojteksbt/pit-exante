@@ -1,0 +1,86 @@
+{
+  "ACME.NYSE": {
+    "symbolId": "ACME.NYSE",
+    "symbolType": "STOCK",
+    "ticker": "ACME",
+    "exchange": "NYSE",
+    "country": "US",
+    "currency": "USD",
+    "name": "Acme (fictional)",
+    "identifiers": {
+      "ISIN": "US0000000001"
+    }
+  },
+  "GLOBEX.NASDAQ": {
+    "symbolId": "GLOBEX.NASDAQ",
+    "symbolType": "STOCK",
+    "ticker": "GLOBEX",
+    "exchange": "NASDAQ",
+    "country": "US",
+    "currency": "USD",
+    "name": "Globex (fictional)",
+    "identifiers": {
+      "ISIN": "US0000000002"
+    }
+  },
+  "INITECH.ARCA": {
+    "symbolId": "INITECH.ARCA",
+    "symbolType": "STOCK",
+    "ticker": "INITECH",
+    "exchange": "ARCA",
+    "country": "US",
+    "currency": "USD",
+    "name": "Initech (fictional)",
+    "identifiers": {
+      "ISIN": "US0000000003"
+    }
+  },
+  "HOOLI.NASDAQ": {
+    "symbolId": "HOOLI.NASDAQ",
+    "symbolType": "STOCK",
+    "ticker": "HOOLI",
+    "exchange": "NASDAQ",
+    "country": "US",
+    "currency": "USD",
+    "name": "Hooli (fictional)",
+    "identifiers": {
+      "ISIN": "US0000000004"
+    }
+  },
+  "MAPLE.TMX": {
+    "symbolId": "MAPLE.TMX",
+    "symbolType": "STOCK",
+    "ticker": "MAPLE",
+    "exchange": "TMX",
+    "country": "CA",
+    "currency": "CAD",
+    "name": "Maple (fictional)",
+    "identifiers": {
+      "ISIN": "CA0000000005"
+    }
+  },
+  "NORD.XETRA": {
+    "symbolId": "NORD.XETRA",
+    "symbolType": "STOCK",
+    "ticker": "NORD",
+    "exchange": "XETRA",
+    "country": "DE",
+    "currency": "EUR",
+    "name": "Nord (fictional)",
+    "identifiers": {
+      "ISIN": "IE0000000006"
+    }
+  },
+  "ACME.US": {
+    "symbolId": "ACME.US",
+    "symbolType": "CFD",
+    "ticker": "ACME",
+    "exchange": "US",
+    "country": "US",
+    "currency": "USD",
+    "name": "Acme (fictional)",
+    "identifiers": {
+      "ISIN": "US0000000001"
+    }
+  }
+}
