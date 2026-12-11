@@ -1383,3 +1383,15 @@ def test_dividend_difference_and_total_to_pay_are_printed_in_full_zloty(year, po
     assert re.search(rf"poz\. {position} \(Różnica do zapłaty\):\s+37,00 PLN", text)
     assert re.search(r"PODATEK DO ZAPŁATY\n.*\n\s+=\s+37,00 PLN", text)
     assert "PEŁNYCH GROSZY" not in text
+
+
+def test_a_dividend_only_country_cites_the_dividend_point_of_art_30a():
+    from pit_exante.models import CountryDividend
+
+    report = YearReport(
+        year=2024,
+        dividends_income_pln=Decimal("400.00"),
+        dividends_by_country={"US": CountryDividend(country="US", income_pln=Decimal("400.00"))},
+    )
+    text = generate_year_report(report)
+    assert "tylko dywidendy z STANY ZJEDNOCZONE AMERYKI (art. 30a ust. 1 pkt 4)" in text

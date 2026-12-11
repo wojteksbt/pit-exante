@@ -90,10 +90,11 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
              NIE faktyczny podatek u źródła pobrany (30,58 PLN)
     poz. 47 (Różnica do zapłaty):                 8,00 PLN
       Do pełnych złotych (art. 63 § 1 OP); dokładnie 8,15 PLN.
-      Pełne grosze w górę (art. 63 § 1a OP) dotyczą art. 30a ust. 1 pkt 1–3, nie dywidend.
+      Zaokrąglenie w górę do pełnych groszy (art. 63 § 1a OP) dotyczy tylko
+      art. 30a ust. 1 pkt 1–3, a nie dywidend (pkt 4).
 
 ▌ POZYCJA 49 — PODATEK DO ZAPŁATY
-    = poz. 33 (0 zł) + poz. 47 (8,00 zł)
+    = poz. 33 (0 zł) + poz. 47 (8 zł)
     =         8,00 PLN
 
 ▌ SEKCJA L — Załączniki

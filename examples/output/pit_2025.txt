@@ -209,10 +209,11 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
              NIE faktyczny podatek u źródła pobrany (108,83 PLN)
     poz. 49 (Różnica do zapłaty):                20,00 PLN
       Do pełnych złotych (art. 63 § 1 OP); dokładnie 19,89 PLN.
-      Pełne grosze w górę (art. 63 § 1a OP) dotyczą art. 30a ust. 1 pkt 1–3, nie dywidend.
+      Zaokrąglenie w górę do pełnych groszy (art. 63 § 1a OP) dotyczy tylko
+      art. 30a ust. 1 pkt 1–3, a nie dywidend (pkt 4).
 
 ▌ POZYCJA 51 — PODATEK DO ZAPŁATY
-    = poz. 35 (751 zł) + poz. 49 (20,00 zł)
+    = poz. 35 (751 zł) + poz. 49 (20 zł)
     =       771,00 PLN
 
 ▌ SEKCJA L — Załączniki
@@ -263,7 +264,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
    Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
 
 ▌ KANADA (CA) — PIT/ZG NIE WYMAGANY
-   Powód: tylko dywidendy z KANADA (art. 30a ust. 1 pkt 1)
+   Powód: tylko dywidendy z KANADA (art. 30a ust. 1 pkt 4)
           PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a
    Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.
 

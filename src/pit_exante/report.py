@@ -432,9 +432,8 @@ def _render_pit38_filling_instructions(
         lines.append(
             f"      Do pełnych złotych (art. 63 § 1 OP); dokładnie {_fmt(report.dividends_tax_to_pay_pln).strip()} PLN."
         )
-        lines.append(
-            "      Pełne grosze w górę (art. 63 § 1a OP) dotyczą art. 30a ust. 1 pkt 1–3, nie dywidend."
-        )
+        lines.append("      Zaokrąglenie w górę do pełnych groszy (art. 63 § 1a OP) dotyczy tylko")
+        lines.append("      art. 30a ust. 1 pkt 1–3, a nie dywidend (pkt 4).")
         lines.append("")
 
     podatek_papiery = pit38_tax_due(razem_pl)
@@ -442,7 +441,7 @@ def _render_pit38_filling_instructions(
     razem = podatek_papiery + podatek_dyw
     lines.append(f"▌ POZYCJA {pos_total} — PODATEK DO ZAPŁATY")
     lines.append(
-        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({_fmt(podatek_dyw).strip()} zł)"
+        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({podatek_dyw} zł)"
     )
     lines.append(f"    = {_fmt(razem)} PLN")
     lines.append("")
@@ -511,7 +510,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
 
         lines.append(f"▌ {country_name} ({country}) — PIT/ZG NIE WYMAGANY")
-        lines.append(f"   Powód: tylko dywidendy z {country_name} (art. 30a ust. 1 pkt 1)")
+        lines.append(f"   Powód: tylko dywidendy z {country_name} (art. 30a ust. 1 pkt 4)")
         lines.append("          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a")
         lines.append("   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.")
         lines.append("")
