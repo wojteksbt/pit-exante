@@ -1,6 +1,6 @@
 # ADR-0006: Cross-year refund wymaga manual decision
 
-**Status:** Accepted
+**Status:** Accepted; typ wyjątku (`raise ValueError`) zastąpiony przez ADR-0016
 **Date:** 2026-04-26
 
 ## Context

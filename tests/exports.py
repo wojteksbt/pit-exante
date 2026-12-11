@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -42,3 +45,15 @@ def write_export(
     if symbols is not None:
         (data_dir / "symbols.json").write_text(json.dumps(symbols))
     return path
+
+
+class StubRates:
+    """NBP rates for tests: 1 for PLN and 4.0 for any other currency, unless `by` gives the rate."""
+
+    def __init__(self, by: Callable[[str, date], Decimal] | None = None) -> None:
+        self.by = by
+
+    def rate(self, currency: str, transaction_date: date) -> Decimal:
+        if self.by is not None:
+            return self.by(currency, transaction_date)
+        return Decimal("1") if currency == "PLN" else Decimal("4.0")

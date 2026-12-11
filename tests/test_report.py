@@ -1456,3 +1456,42 @@ class TestSourceHygiene:
         for path in sorted((ROOT / "src" / "pit_exante").glob("*.py")):
             asserts = [n.lineno for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Assert)]
             assert not asserts, f"{path.name}:{asserts}: python -O drops assert; raise instead"
+
+    def test_stops_are_raised_as_calculation_stopped(self):
+        import ast
+        import builtins
+
+        generic = {
+            name
+            for name, value in vars(builtins).items()
+            if isinstance(value, type)
+            and issubclass(value, Exception)
+            and not issubclass(value, (AssertionError, OSError))
+        }
+
+        def raised(node):
+            target = node.func if isinstance(node, ast.Call) else node
+            return getattr(target, "id", None) or getattr(target, "attr", None)
+
+        for path in sorted((ROOT / "src" / "pit_exante").glob("*.py")):
+            found = [
+                n.lineno
+                for n in ast.walk(ast.parse(path.read_text()))
+                if (isinstance(n, ast.Raise) and n.exc is not None and raised(n.exc) in generic)
+                or (
+                    isinstance(n, ast.Return) and isinstance(n.value, ast.Call) and raised(n.value) in generic
+                )
+            ]
+            assert not found, f"{path.name}:{found}: raise CalculationStopped for a stop"
+
+    def test_every_exception_class_in_src_is_a_calculation_stopped(self):
+        import importlib
+        import inspect
+
+        from pit_exante.models import CalculationStopped
+
+        for path in sorted((ROOT / "src" / "pit_exante").glob("*.py")):
+            module = importlib.import_module(f"pit_exante.{path.stem}")
+            for name, cls in inspect.getmembers(module, inspect.isclass):
+                if cls.__module__ == module.__name__ and issubclass(cls, BaseException):
+                    assert issubclass(cls, CalculationStopped), f"{path.name}: {name}"

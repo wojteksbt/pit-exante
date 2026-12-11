@@ -19,8 +19,8 @@ _Q2 = Decimal("0.01")
 def read_json(path: str | Path) -> Any:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
-        raise ValueError(f"{path} is not valid JSON: {e}. Fix the file or create it again.") from e
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise CalculationStopped(f"{path} is not valid JSON: {e}. Fix the file or create it again.") from e
 
 
 def main_account(account_id: str) -> str:
@@ -67,14 +67,15 @@ class InstrumentKind(Enum):
     OTHER_SOURCES = "other_sources"
 
 
-class UnknownInstrumentError(KeyError):
+class CalculationStopped(Exception):
+    """The data or the environment stops the calculation; the message says what to do next."""
+
+
+class UnknownInstrumentError(CalculationStopped):
     """Raised when symbolId is not in metadata (data/symbols.json) nor overrides."""
 
-    def __str__(self) -> str:
-        return str(self.args[0]) if self.args else ""
 
-
-class UnknownCurrencyError(ValueError):
+class UnknownCurrencyError(CalculationStopped):
     def __init__(self, t: Transaction):
         super().__init__(
             f"Unknown settlement currency for {t.asset} ({t.operation_type}, uuid={t.uuid}): "
@@ -83,7 +84,7 @@ class UnknownCurrencyError(ValueError):
         )
 
 
-class UnknownTypeError(ValueError):
+class UnknownTypeError(CalculationStopped):
     def __init__(self, symbol_type: str, symbol_id: str):
         super().__init__(
             f"Unknown symbolType {symbol_type!r} for symbol {symbol_id!r}. Decide how the instrument "

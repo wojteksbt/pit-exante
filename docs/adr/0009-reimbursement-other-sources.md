@@ -28,7 +28,7 @@ Dodatkowe odrzucone:
 
 Implementacja:
 - `src/pit_exante/models.py`: `TaxCategory.REIMBURSEMENT`, `InstrumentKind.OTHER_SOURCES`, pola `YearReport.pit36_inne_zrodla_*`.
-- `src/pit_exante/classifier.py`: `case "REIMBURSEMENT" → TaxCategory.REIMBURSEMENT` przed default SKIP.
+- `src/pit_exante/classifier.py`: `case "REIMBURSEMENT" → TaxCategory.REIMBURSEMENT`.
 - `src/pit_exante/calculator.py`: `case TaxCategory.REIMBURSEMENT` generuje `TaxEvent` z NBP D-1 (przez `_effective_date(t)` = `valueDate`), `_classify_event_kind` rozpoznaje `event_type=="reimbursement" → OTHER_SOURCES`, `_aggregate_by_year` separuje OTHER_SOURCES od PIT-38.
 - `src/pit_exante/report.py`: `_render_pit36_inne_zrodla()` drukuje osobną sekcję z instrukcją wypełnienia + ostrzeżeniem o kwocie wolnej od podatku (skala).
 - CSV: REIMBURSEMENT pojawia się jako odrębny wiersz z `Typ="reimbursement"` (filtr na poziomie testu).

@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-from .models import FifoLot, TaxEvent, to_pln
+from .models import CalculationStopped, FifoLot, TaxEvent, to_pln
 
 
 class FifoEngine:
@@ -88,12 +88,12 @@ class FifoEngine:
                 remaining = Decimal("0")
 
         if remaining > 0:
-            raise ValueError(
+            raise CalculationStopped(
                 f"FIFO underflow: trying to sell {abs(quantity)} of {symbol} "
                 f"on {account_id} but only had {abs(quantity) - remaining} in queue. If the transactions "
                 f"file lacks a purchase or split before this sale, check that EXANTE_SUBACCOUNTS names every "
-                f"subaccount and download the history again (pit-exante-download); if one order closed the position and opened a short, "
-                f"_handle_trade in calculator.py needs a rule for it."
+                f"subaccount and download the history again (pit-exante-download); if one order closed the "
+                f"position and opened a short, _handle_trade in calculator.py needs a rule for it."
             )
 
         sell_qty = abs(quantity)
@@ -176,12 +176,12 @@ class FifoEngine:
                 remaining = Decimal("0")
 
         if remaining > 0:
-            raise ValueError(
+            raise CalculationStopped(
                 f"Short FIFO underflow: trying to close {abs(quantity)} of {symbol} "
                 f"on {account_id} but only had {abs(quantity) - remaining} short. If the transactions "
                 f"file lacks a short sale before this buy, check that EXANTE_SUBACCOUNTS names every "
-                f"subaccount and download the history again (pit-exante-download); if one order closed the short and opened a long position, "
-                f"_handle_trade in calculator.py needs a rule for it."
+                f"subaccount and download the history again (pit-exante-download); if one order closed the "
+                f"short and opened a long position, _handle_trade in calculator.py needs a rule for it."
             )
 
         buy_qty = abs(quantity)
@@ -199,7 +199,9 @@ class FifoEngine:
             cost_pln=cost_pln,
             currency=currency,
             nbp_rate=nbp_rate_buy,
-            details=f"Close short {buy_qty} {symbol} @ {buy_price} {currency}, short lots: {'; '.join(consumed_lots)}",
+            details=(
+                f"Close short {buy_qty} {symbol} @ {buy_price} {currency}, short lots: {'; '.join(consumed_lots)}"
+            ),
         )
 
     def apply_split(
@@ -234,7 +236,7 @@ class FifoEngine:
 
         held = sum((lot.quantity for lot in queue), Decimal("0"))
         if held != old_quantity:
-            raise ValueError(
+            raise CalculationStopped(
                 f"Reverse split of {symbol} on {reverse_date.isoformat()} ({account_id}) removes {old_quantity} "
                 f"shares, but {held} are on record, so the cost of the new shares is unknown. Check {symbol} "
                 f"in the broker's statement for a trade or corporate action the transactions file lacks."
@@ -308,7 +310,7 @@ class FifoEngine:
         """
         m = re.search(r"(\d+)\s+for\s+(\d+)", comment, re.IGNORECASE)
         if not m:
-            raise ValueError(
+            raise CalculationStopped(
                 f"Cannot parse split ratio from: {comment}. Add its wording to "
                 f"FifoEngine.parse_split_ratio in fifo.py."
             )

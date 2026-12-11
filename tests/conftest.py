@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from pit_exante import calculator, nbp
+from exports import StubRates
+from pit_exante import nbp
 from pit_exante.calculator import calculate
+from pit_exante.nbp import NbpRates
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -16,14 +17,8 @@ def _refuse_network(currency, d):
 
 
 def calculate_offline(transactions_path: Path, nbp_cache: Path):
-    """Run the calculator on a fixed rate cache with the NBP API disabled, restoring nbp's module state after."""
-    saved = (nbp._CACHE_PATH, nbp._cache, nbp._cache_loaded, nbp._cache_dirty, nbp._fetch_from_api)
-    nbp.use_cache(nbp_cache)
-    nbp._fetch_from_api = _refuse_network
-    try:
-        return calculate(transactions_path)
-    finally:
-        nbp._CACHE_PATH, nbp._cache, nbp._cache_loaded, nbp._cache_dirty, nbp._fetch_from_api = saved
+    """Run the calculator on a fixed rate cache with the NBP API disabled."""
+    return calculate(transactions_path, rates=NbpRates(nbp_cache, fetch=_refuse_network))
 
 
 @pytest.fixture(scope="session")
@@ -32,9 +27,16 @@ def example_run():
     return calculate_offline(EXAMPLES / "transactions.json", EXAMPLES / "nbp_cache.json")
 
 
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """A test that needs answers from the NBP API patches urlopen or NbpApi.fetch itself."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("tests run offline: a test reached the NBP API")
+
+    monkeypatch.setattr(nbp, "urlopen", refuse)
+
+
 @pytest.fixture
-def stable_nbp_rate(monkeypatch):
-    """get_rate fixed at 4.0 for every currency but PLN."""
-    monkeypatch.setattr(
-        calculator, "get_rate", lambda currency, d: Decimal("1") if currency == "PLN" else Decimal("4.0")
-    )
+def stable_nbp_rate():
+    return StubRates()

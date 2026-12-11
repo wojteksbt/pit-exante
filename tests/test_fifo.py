@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from pit_exante.fifo import FifoEngine
-from pit_exante.models import to_pln
+from pit_exante.models import CalculationStopped, to_pln
 
 
 class TestPln:
@@ -208,7 +208,7 @@ class TestFifoUnderflow:
             "A", "STOCK", date(2020, 1, 1), Decimal("5"), Decimal("100"), "USD", Decimal("0"), Decimal("4.0")
         )
 
-        with pytest.raises(ValueError, match="FIFO underflow"):
+        with pytest.raises(CalculationStopped, match="FIFO underflow"):
             fifo.sell(
                 "A",
                 "STOCK",
@@ -223,7 +223,7 @@ class TestFifoUnderflow:
     def test_sell_empty_queue_raises(self):
         fifo = FifoEngine()
         with pytest.raises(
-            ValueError, match="FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade"
+            CalculationStopped, match="FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade"
         ):
             fifo.sell(
                 "A",
@@ -293,7 +293,7 @@ class TestStockSplit:
         assert old == 3
 
     def test_parse_split_invalid_raises(self):
-        with pytest.raises(ValueError, match="Cannot parse.*FifoEngine.parse_split_ratio"):
+        with pytest.raises(CalculationStopped, match="Cannot parse.*FifoEngine.parse_split_ratio"):
             FifoEngine.parse_split_ratio("no ratio here")
 
 
@@ -337,7 +337,8 @@ class TestShortPosition:
         )
 
         with pytest.raises(
-            ValueError, match="Short FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade"
+            CalculationStopped,
+            match="Short FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade",
         ):
             fifo.buy_to_close(
                 "A",

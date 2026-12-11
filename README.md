@@ -123,14 +123,14 @@ Hook pre-commit `tools/privacy_guard.py` odrzuca pliki i treści commitów z kwo
 ```
 src/pit_exante/
 ├── download.py        # Pobranie transakcji i metadanych z API Exante
-├── models.py          # Dataclasses: Transaction, FifoLot, TaxEvent, YearReport
+├── models.py          # Dataclasses: Transaction, FifoLot, TaxEvent, YearReport; CalculationStopped
 ├── parser.py          # JSON → Transaction (+derivacja waluty z exchange suffix)
 ├── classifier.py      # operationType → TaxCategory
 ├── nbp.py             # API NBP + cache
 ├── symbol_metadata.py # STOCK vs CFD per symbolType (+ manual overrides)
 ├── country.py         # kraj emitenta: giełda krajowa albo prefiks ISIN; stawki UPO
 ├── fifo.py            # Silnik FIFO z obsługą splitów i corporate actions
-├── calculator.py      # Orkiestrator: parse → classify → FIFO → aggregate per year
+├── calculator.py      # Etapy: wczytanie → indeksy → przebieg zdarzeń (FIFO, wiązanie podatku z dywidendą) → strażnicy → agregacja per rok (ADR-0017)
 ├── report.py          # Tekstowy raport per rok + CSV
 └── cli.py             # Entry point
 ```
@@ -193,7 +193,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `data/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
 - Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Dywidendy z innych krajów nie były weryfikowane.
 - **Przełom roku:** dywidenda wypłacona w grudniu, a zaksięgowana w styczniu należy do roku zaksięgowania (ADR-0003), więc przeliczenie jej podatku z komentarzem „TY” roku wypłaty zatrzymuje kalkulator albo trafia jako zwrot za rok wypłaty. Wiersze podatku dopasowywane do dywidendy w oknie 60 lub 120 sekund nie sprawdzają przełomu roku.
-- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Nowe kursy trafiają do cache, gdy kalkulator przejdzie przez wszystkie transakcje i dopasuje do dywidend wiersze `TAX` zaksięgowane chwilę przed nimi — także jeśli potem zatrzyma się na zwrocie większym niż pobrany podatek, na instrumencie albo kraju dywidendy, na kraju sprzedanego papieru albo na zwrocie z kolejnego roku, który sięga odliczonej części podatku albo nie ma na rachunku dywidendy wskazanego roku. Zatrzymanie wcześniej kończy przebieg bez zapisu.
+- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Kursy pobrane z API trafiają do cache także wtedy, gdy kalkulator się zatrzyma.
 
 ## Licencja
 

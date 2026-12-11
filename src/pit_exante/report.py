@@ -8,6 +8,7 @@ from pathlib import Path
 from .country import COUNTRY_FULL_NAME, upo_rate
 from .models import (
     TAX_RATE,
+    CountryDividend,
     FifoLot,
     ShortSale,
     TaxEvent,
@@ -22,18 +23,9 @@ _PIT38_W18_FIRST_YEAR = 2025
 
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
-    """An amount the Polish way: decimal comma, thousands separated by a no-break space.
-
-    A no-break space keeps the columns aligned and is not split by CSV parsers or split(),
-    which cut at an ordinary space.
-    """
+    """An amount the Polish way: decimal comma, thousands separated by a no-break space."""
     s = f"{amount:>{width},.2f}"
     return s.replace(",", "\u00a0").replace(".", ",")
-
-
-def _fmt_orig(amount: Decimal, currency: str, width: int = 12) -> str:
-    """An amount in the original currency, with a decimal point as exchanges print it."""
-    return f"{amount:>{width},.2f} {currency}"
 
 
 def _render_event_table(events: list[TaxEvent]) -> list[str]:
@@ -648,7 +640,23 @@ def generate_year_report(
     if all_reports is None:
         all_reports = [report]
     lines: list[str] = []
+    lines.extend(_render_papiery(report))
+    lines.extend(_render_pochodne(report))
+    lines.extend(_render_pit38_total(report))
+    lines.extend(_render_pit36_inne_zrodla(report))
+    lines.extend(_render_dividends(report))
+    lines.extend(_render_pit38_instructions(report, all_reports))
 
+    lines.append("═" * 70)
+    lines.append(f" ZAŁĄCZNIKI PIT/ZG — Rok {report.year}")
+    lines.append("═" * 70)
+    lines.extend(_render_pitzg_attachments(report))
+
+    return "\n".join(lines)
+
+
+def _render_papiery(report: YearReport) -> list[str]:
+    lines: list[str] = []
     lines.append("═" * 70)
     lines.append(f" Papiery wartościowe — Rok {report.year}")
     lines.append(_papiery_header_destination(report.year))
@@ -671,7 +679,11 @@ def generate_year_report(
         )
     lines.append("")
     lines.extend(_render_stock_short_sales(report.stock_short_sales))
+    return lines
 
+
+def _render_pochodne(report: YearReport) -> list[str]:
+    lines: list[str] = []
     lines.append("═" * 70)
     lines.append(f" Instrumenty pochodne — Rok {report.year}")
     lines.append(_pochodne_header_destination(report.year))
@@ -704,7 +716,11 @@ def generate_year_report(
     else:
         lines.append("(brak transakcji w tym roku)")
     lines.append("")
+    return lines
 
+
+def _render_pit38_total(report: YearReport) -> list[str]:
+    lines: list[str] = []
     lines.append("═" * 70)
     lines.append(f" SUMA PIT-38 (kontrola) — Rok {report.year}")
     lines.append("═" * 70)
@@ -714,9 +730,11 @@ def generate_year_report(
     lines.append(f"DOCHÓD / STRATA:                               {_fmt(report.pit38_profit_loss)} PLN")
     lines.append(f"PODATEK (19% od dochodu):                      {_fmt(report.pit38_tax)} PLN")
     lines.append("")
+    return lines
 
-    lines.extend(_render_pit36_inne_zrodla(report))
 
+def _render_dividends(report: YearReport) -> list[str]:
+    lines: list[str] = []
     pos_due, pos_deduct, pos_to_pay = _pit38_dividend_positions(report.year)
 
     lines.append("═" * 70)
@@ -751,59 +769,67 @@ def generate_year_report(
             )
         lines.append("")
 
-    if report.dividends_by_country:
-        for country_code in sorted(report.dividends_by_country):
-            cd = report.dividends_by_country[country_code]
-            events = cd.events
-            c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
-
-            lines.append(f"Kraj: {_country_label(country_code)}")
-            lines.append(
-                f"  Brutto: {_fmt(cd.income_pln)} PLN | Podatek źródło: {_fmt(cd.tax_paid_pln)} PLN | "
-                f"Podatek PL 19%: {_fmt(cd.tax_due_pln)} PLN | "
-                f"Do odliczenia: {_fmt(cd.tax_to_deduct_pln)} PLN | "
-                f"Do zapłaty: {_fmt(c_to_pay)} PLN"
-            )
-            lines.append("")
-            lines.append("─" * 126)
-            lines.append(
-                f"{'Data':<12}{'Instrument':<16}{'Brutto':>10} {'Wal':>4}"
-                f"{'Brutto PLN':>14}{'Podatek źródło':>16}{'Podatek PL 19%':>16}"
-                f"{'Cap UPO':>14}{'Do odliczenia':>16}"
-            )
-            lines.append("─" * 126)
-
-            country_upo = upo_rate(country_code)
-
-            for e in sorted(events, key=lambda x: x.date):
-                # ROUND_HALF_UP explicit — must match calculator.py + models.to_pln,
-                # otherwise per-row table values diverge from country aggregate
-                # for amounts ending in exactly .005 (Python default is HALF_EVEN).
-                tax_pl = max(
-                    Decimal("0"),
-                    (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-                )
-                cap = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                # deduct_pln allocated by calculator.py greedy-by-date. Σ over
-                # events == cd.tax_to_deduct_pln by construction — no branch
-                # logic here, no per-row recomputation.
-                if e.deduct_pln is None:
-                    raise RuntimeError(f"calculator did not allocate deduct_pln to {e.symbol} on {e.date}")
-                deduct = e.deduct_pln
-                lines.append(
-                    f"{e.date.isoformat():<12}{e.symbol:<16}"
-                    f"{e.gross_amount:>10.2f} {e.currency:>4}"
-                    f"{_fmt(e.gross_amount_pln, 14)}"
-                    f"{_fmt(e.tax_withheld_pln, 16)}"
-                    f"{_fmt(tax_pl, 16)}"
-                    f"{_fmt(cap, 14)}"
-                    f"{_fmt(deduct, 16)}"
-                )
-
-            lines.append("─" * 126)
-            lines.append("")
+    for country_code in sorted(report.dividends_by_country):
+        lines.extend(_render_dividend_country(country_code, report.dividends_by_country[country_code]))
     lines.append("")
+    return lines
 
+
+def _render_dividend_country(country_code: str, cd: CountryDividend) -> list[str]:
+    lines: list[str] = []
+    events = cd.events
+    c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
+
+    lines.append(f"Kraj: {_country_label(country_code)}")
+    lines.append(
+        f"  Brutto: {_fmt(cd.income_pln)} PLN | Podatek źródło: {_fmt(cd.tax_paid_pln)} PLN | "
+        f"Podatek PL 19%: {_fmt(cd.tax_due_pln)} PLN | "
+        f"Do odliczenia: {_fmt(cd.tax_to_deduct_pln)} PLN | "
+        f"Do zapłaty: {_fmt(c_to_pay)} PLN"
+    )
+    lines.append("")
+    lines.append("─" * 126)
+    lines.append(
+        f"{'Data':<12}{'Instrument':<16}{'Brutto':>10} {'Wal':>4}"
+        f"{'Brutto PLN':>14}{'Podatek źródło':>16}{'Podatek PL 19%':>16}"
+        f"{'Cap UPO':>14}{'Do odliczenia':>16}"
+    )
+    lines.append("─" * 126)
+
+    country_upo = upo_rate(country_code)
+
+    for e in sorted(events, key=lambda x: x.date):
+        # ROUND_HALF_UP explicit — must match calculator.py + models.to_pln,
+        # otherwise per-row table values diverge from country aggregate
+        # for amounts ending in exactly .005 (Python default is HALF_EVEN).
+        tax_pl = max(
+            Decimal("0"),
+            (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        )
+        cap = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        # deduct_pln allocated by calculator.py greedy-by-date. Σ over
+        # events == cd.tax_to_deduct_pln by construction — no branch
+        # logic here, no per-row recomputation.
+        if e.deduct_pln is None:
+            raise AssertionError(f"calculator did not allocate deduct_pln to {e.symbol} on {e.date}")
+        deduct = e.deduct_pln
+        lines.append(
+            f"{e.date.isoformat():<12}{e.symbol:<16}"
+            f"{e.gross_amount:>10.2f} {e.currency:>4}"
+            f"{_fmt(e.gross_amount_pln, 14)}"
+            f"{_fmt(e.tax_withheld_pln, 16)}"
+            f"{_fmt(tax_pl, 16)}"
+            f"{_fmt(cap, 14)}"
+            f"{_fmt(deduct, 16)}"
+        )
+
+    lines.append("─" * 126)
+    lines.append("")
+    return lines
+
+
+def _render_pit38_instructions(report: YearReport, all_reports: list[YearReport]) -> list[str]:
+    lines: list[str] = []
     lines.append("═" * 70)
     variant_suffix = " (wariant 18)" if report.year >= _PIT38_W18_FIRST_YEAR else ""
     lines.append(f" INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok {report.year}{variant_suffix}")
@@ -817,13 +843,7 @@ def generate_year_report(
         lines.append("")
     else:
         lines.extend(_render_pit38_filling_instructions(report, all_reports))
-
-    lines.append("═" * 70)
-    lines.append(f" ZAŁĄCZNIKI PIT/ZG — Rok {report.year}")
-    lines.append("═" * 70)
-    lines.extend(_render_pitzg_attachments(report))
-
-    return "\n".join(lines)
+    return lines
 
 
 def _render_stock_short_sales(short_sales: list[ShortSale]) -> list[str]:
@@ -900,43 +920,24 @@ def generate_csv(
     )
 
     for report in reports:
-        for e in sorted(report.pit38_events, key=lambda x: x.date):
-            profit = e.income_pln - e.cost_pln
-            writer.writerow(
-                [
-                    report.year,
-                    e.date.isoformat(),
-                    e.event_type,
-                    e.symbol,
-                    main_account(e.account_id),
-                    f"{e.income_original:.2f}",
-                    f"{e.cost_original:.2f}",
-                    e.currency,
-                    f"{e.nbp_rate:.4f}",
-                    f"{e.income_pln:.2f}",
-                    f"{e.cost_pln:.2f}",
-                    f"{profit:.2f}",
-                ]
-            )
-
-        for e in sorted(report.pit36_inne_zrodla_events, key=lambda x: x.date):
-            profit = e.income_pln - e.cost_pln
-            writer.writerow(
-                [
-                    report.year,
-                    e.date.isoformat(),
-                    e.event_type,
-                    e.symbol,
-                    main_account(e.account_id),
-                    f"{e.income_original:.2f}",
-                    f"{e.cost_original:.2f}",
-                    e.currency,
-                    f"{e.nbp_rate:.4f}",
-                    f"{e.income_pln:.2f}",
-                    f"{e.cost_pln:.2f}",
-                    f"{profit:.2f}",
-                ]
-            )
+        for events in (report.pit38_events, report.pit36_inne_zrodla_events):
+            for e in sorted(events, key=lambda x: x.date):
+                writer.writerow(
+                    [
+                        report.year,
+                        e.date.isoformat(),
+                        e.event_type,
+                        e.symbol,
+                        main_account(e.account_id),
+                        f"{e.income_original:.2f}",
+                        f"{e.cost_original:.2f}",
+                        e.currency,
+                        f"{e.nbp_rate:.4f}",
+                        f"{e.income_pln:.2f}",
+                        f"{e.cost_pln:.2f}",
+                        f"{e.income_pln - e.cost_pln:.2f}",
+                    ]
+                )
 
         for d in sorted(report.dividend_events, key=lambda x: x.date):
             writer.writerow(

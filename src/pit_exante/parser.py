@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .models import BARE_CURRENCIES, Transaction, read_json
+from .models import BARE_CURRENCIES, CalculationStopped, Transaction, read_json
 
 # Fallback for instrument rows whose order has no cash leg. Only exchanges
 # where every listing settles in one currency belong here: Toronto (.TMX)
@@ -83,18 +83,23 @@ def _parse_date(value: str | None) -> date | None:
 def parse_transactions(path: str | Path) -> list[Transaction]:
     raw = read_json(path)
     if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
-        raise ValueError(f"{path} holds no list of transactions. {_DOWNLOAD_AGAIN}")
+        raise CalculationStopped(f"{path} holds no list of transactions. {_DOWNLOAD_AGAIN}")
     orderid_currency_map = _build_orderid_currency_map(raw)
     transactions: list[Transaction] = []
     for i, r in enumerate(raw):
         try:
             transactions.append(_parse_row(r, orderid_currency_map))
-        except (KeyError, TypeError, ValueError, InvalidOperation) as e:
-            raise ValueError(
+        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError, OSError) as e:
+            raise CalculationStopped(
                 f"Row {i} of {path} (uuid={r.get('uuid')}) is not an Exante transaction: {e!r}. {_DOWNLOAD_AGAIN}"
             ) from e
     transactions.sort(key=lambda t: (t.timestamp, t.id))
     return transactions
+
+
+def _timestamp(ms: int) -> int:
+    datetime.fromtimestamp(ms / 1000, tz=UTC)
+    return ms
 
 
 def _parse_row(r: dict, orderid_currency_map: dict[str, str]) -> Transaction:
@@ -103,7 +108,7 @@ def _parse_row(r: dict, orderid_currency_map: dict[str, str]) -> Transaction:
     order_id = r.get("orderId")
     return Transaction(
         uuid=r["uuid"],
-        timestamp=r["timestamp"],
+        timestamp=_timestamp(r["timestamp"]),
         value_date=_parse_date(r.get("valueDate")),
         account_id=r["accountId"],
         symbol_id=symbol_id,

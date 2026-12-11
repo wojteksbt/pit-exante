@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from decimal import ROUND_UP, Decimal
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from .models import DividendEvent
+from .models import CalculationStopped, DividendEvent
 
 # Exchanges whose listings are domestic issuers. A fund exchange such as XETRA
 # or LSE lists Irish and Luxembourg funds next to German or British shares, so
@@ -40,7 +38,7 @@ COUNTRY_FULL_NAME: dict[str, str] = {
 UPO_RATE_TOLERANCE: Decimal = Decimal("0.001")
 
 
-class UnknownCountryError(ValueError):
+class UnknownCountryError(CalculationStopped):
     def __init__(self, what: str):
         super().__init__(
             f"Unknown country for {what}. Either the exchange is not in _EXCHANGE_COUNTRY "

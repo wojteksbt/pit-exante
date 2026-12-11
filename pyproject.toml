@@ -48,12 +48,16 @@ select = [
     "UP",   # pyupgrade
     "SIM",  # flake8-simplify
     "PT",   # flake8-pytest-style
+    "C901", # mccabe
 ]
 ignore = [
     "E501",   # long lines in formula chains read better unwrapped; the formatter handles the rest
     "B008",   # Decimal("0") as a dataclass field default
     "SIM108", # if/else sometimes reads better than a ternary
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011", "SIM117"]

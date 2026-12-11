@@ -4,10 +4,9 @@ from decimal import Decimal
 
 import pytest
 
-from exports import exante_row, write_export
-from pit_exante import calculator
+from exports import StubRates, exante_row, write_export
 from pit_exante.calculator import calculate
-from pit_exante.models import InstrumentKind
+from pit_exante.models import CalculationStopped, InstrumentKind
 from pit_exante.report import generate_csv, generate_year_report
 
 TS_2026_03_24 = 1774353600000  # 2026-03-24 12:00 UTC
@@ -29,7 +28,7 @@ def _txn(**fields):
 class TestReimbursementClassification:
     def test_reimbursement_routes_to_other_sources(self, tmp_path, stable_nbp_rate):
         txn_path = write_export(tmp_path, [_txn()])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
 
         assert len(reports) == 1
         report = reports[0]
@@ -48,17 +47,17 @@ class TestReimbursementClassification:
         assert report.pit38_tax == Decimal("0")
 
     def test_reimbursement_amount_pln_uses_nbp_d_minus_1(self, tmp_path, monkeypatch):
-        """The rate is looked up for the day the money arrived (valueDate); get_rate steps back to D-1."""
+        """The rate is looked up for the day the money arrived (valueDate); NbpRates steps back to D-1."""
         captured_dates = []
 
         def capturing_rate(currency, transaction_date):
             captured_dates.append((currency, transaction_date))
             return Decimal("4.0")
 
-        monkeypatch.setattr(calculator, "get_rate", capturing_rate)
+        rates = StubRates(by=capturing_rate)
 
         txn_path = write_export(tmp_path, [_txn()])
-        calculate(txn_path)
+        calculate(txn_path, rates=rates)
 
         assert ("USD", __import__("datetime").date(2026, 3, 24)) in captured_dates
 
@@ -69,12 +68,12 @@ class TestReimbursementClassification:
 
         monkeypatch.setattr(parser, "_derive_currency", lambda *a, **kw: "GBP")
         txn_path = write_export(tmp_path, [_txn(uuid="bad-cur")])
-        with pytest.raises(ValueError, match="REIMBURSEMENT in unsupported currency"):
-            calculate(txn_path)
+        with pytest.raises(CalculationStopped, match="REIMBURSEMENT in unsupported currency"):
+            calculate(txn_path, rates=stable_nbp_rate)
 
     def test_reimbursement_negative_sum_handled_as_absolute(self, tmp_path, stable_nbp_rate):
         txn_path = write_export(tmp_path, [_txn(sum="-25.00", uuid="neg-reimb")])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
         # Booked as income of its absolute value: the calculator does not reinterpret
         # the sign, and reversing a refund needs a manual decision.
         assert len(reports) == 1
@@ -95,7 +94,7 @@ class TestCrossYearReimbursement:
             )
         ]
         txn_path = write_export(tmp_path, txns)
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
 
         years = {r.year: r for r in reports}
         assert 2026 in years
@@ -107,7 +106,7 @@ class TestCrossYearReimbursement:
 class TestReimbursementReporting:
     def test_pit36_inne_zrodla_section_renders(self, tmp_path, stable_nbp_rate):
         txn_path = write_export(tmp_path, [_txn()])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
         text = generate_year_report(reports[0], all_reports=reports)
 
         assert "Inne źródła (art. 20 ust. 1)" in text
@@ -126,13 +125,13 @@ class TestReimbursementReporting:
         self, tmp_path, stable_nbp_rate, when, day, amount
     ):
         txn_path = write_export(tmp_path, [_txn(timestamp=when, valueDate=day, sum=amount)])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
         text = generate_year_report(reports[0], all_reports=reports)
         assert "= 0 PLN (pełne pokrycie kwotą wolną)" not in text
 
     def test_pit36_csv_contains_reimbursement_row(self, tmp_path, stable_nbp_rate):
         txn_path = write_export(tmp_path, [_txn()])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
         csv_path = tmp_path / "out.csv"
         generate_csv(reports, csv_path)
         content = csv_path.read_text()
@@ -141,7 +140,7 @@ class TestReimbursementReporting:
 
     def test_pit38_section_does_not_contain_reimbursement(self, tmp_path, stable_nbp_rate):
         txn_path = write_export(tmp_path, [_txn()])
-        reports, _ = calculate(txn_path)
+        reports, _ = calculate(txn_path, rates=stable_nbp_rate)
         text = generate_year_report(reports[0], all_reports=reports)
         pit38_block = text.split("SUMA PIT-38")[0]
         assert "reimbursement" not in pit38_block.lower()

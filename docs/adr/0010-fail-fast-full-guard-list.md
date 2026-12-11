@@ -1,6 +1,6 @@
 # ADR-0010: Fail-fast — pełna lista strażników i wyjątek dla krótkiej sprzedaży
 
-**Status:** Accepted
+**Status:** Accepted; typy wyjątków z pierwszego akapitu „Decision” zastąpione przez ADR-0016
 **Date:** 2026-12-10
 **Supersedes:** ADR-0002
 

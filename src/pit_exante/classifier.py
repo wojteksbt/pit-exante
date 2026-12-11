@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .models import TaxCategory, Transaction
+from .models import CalculationStopped, TaxCategory, Transaction
 
 # Cash movements with no tax consequence of their own: deposits, transfers
 # between sub-accounts, the broker's currency bridging around a trade, and
@@ -10,7 +10,7 @@ NO_TAX_EFFECT = frozenset(
 )
 
 
-class UnknownOperationTypeError(ValueError):
+class UnknownOperationTypeError(CalculationStopped):
     def __init__(self, t: Transaction):
         super().__init__(
             f"Unknown operationType {t.operation_type!r} (uuid={t.uuid}, {t.sum} {t.asset}). "
@@ -19,26 +19,27 @@ class UnknownOperationTypeError(ValueError):
         )
 
 
+_CATEGORY = {
+    "COMMISSION": TaxCategory.COMMISSION,
+    "DIVIDEND": TaxCategory.DIVIDEND,
+    "TAX": TaxCategory.TAX_WITHHELD,
+    "US TAX": TaxCategory.TAX_WITHHELD,
+    "STOCK SPLIT": TaxCategory.SPLIT,
+    "CORPORATE ACTION": TaxCategory.CORPORATE_ACTION,
+    "SPECIAL FEE": TaxCategory.FEE,
+    "EXCESS MARGIN FEE": TaxCategory.FEE,
+    "REIMBURSEMENT": TaxCategory.REIMBURSEMENT,
+}
+
+
 def classify(t: Transaction) -> TaxCategory:
     match t.operation_type:
         case "TRADE":
             return TaxCategory.BUY if t.sum > 0 else TaxCategory.SELL
-        case "COMMISSION":
-            return TaxCategory.COMMISSION
-        case "DIVIDEND":
-            return TaxCategory.DIVIDEND
-        case "TAX" | "US TAX":
-            return TaxCategory.TAX_WITHHELD
-        case "STOCK SPLIT":
-            return TaxCategory.SPLIT
-        case "CORPORATE ACTION":
-            return TaxCategory.CORPORATE_ACTION
         case "ROLLOVER":
             return TaxCategory.ROLLOVER_COST if t.sum < 0 else TaxCategory.ROLLOVER_INCOME
-        case "SPECIAL FEE" | "EXCESS MARGIN FEE":
-            return TaxCategory.FEE
-        case "REIMBURSEMENT":
-            return TaxCategory.REIMBURSEMENT
+        case op if op in _CATEGORY:
+            return _CATEGORY[op]
         case op if op in NO_TAX_EFFECT:
             return TaxCategory.SKIP
         case _:

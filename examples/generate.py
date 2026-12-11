@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -70,15 +71,15 @@ class Export:
             settle, "TRADE", symbol, qty, symbolId=symbol, transactionPrice=price, orderId=order, orderPos=1
         )
         if cash_leg == "auto":
-            cash_leg = f"{-float(qty) * float(price):.2f}"
+            cash_leg = f"{-Decimal(qty) * Decimal(price):.2f}"
         if cash_leg is not None:
             self._row(settle, "TRADE", currency, cash_leg, symbolId=symbol, orderId=order, orderPos=2)
         self._row(day, "COMMISSION", currency, f"-{commission}", symbolId=symbol, orderId=order, orderPos=3)
 
     def dividend(self, day: date, symbol: str, shares: int, per_share: str, wht_pct: int) -> None:
         currency = SYMBOLS[symbol][3]
-        gross = shares * float(per_share)
-        tax = round(gross * wht_pct / 100, 2)
+        gross = shares * Decimal(per_share)
+        tax = (gross * wht_pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         comment = (
             f"{shares}.0 shares {day.isoformat()} dividend {symbol} {gross:.2f} {currency} "
             f"({per_share} per share) tax {tax:.2f} {currency} ({wht_pct}.0%)"
@@ -149,7 +150,7 @@ def symbols() -> dict:
 def main() -> None:
     (HERE / "transactions.json").write_text(json.dumps(build(), indent=2) + "\n")
     (HERE / "symbols.json").write_text(json.dumps(symbols(), indent=2) + "\n")
-    (HERE / "symbol_overrides.json").write_text(json.dumps({"EUR/USD.E.FX": "FX"}, indent=2) + "\n")
+    (HERE / "symbol_overrides.json").write_text(json.dumps({"OLDCO.NYSE": "STOCK"}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

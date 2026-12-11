@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from exports import StubRates
 from pit_exante import calculator
 from pit_exante.country import UnknownCountryError
 from pit_exante.models import InstrumentKind, Transaction, UnknownCurrencyError, YearReport
 from pit_exante.report import generate_csv, generate_positions_report, generate_year_report
 
-RATE = Decimal("4.0")
 SYMBOLS = {
     "ACME.NYSE": {"symbolType": "STOCK", "identifiers": {"ISIN": "US0000000001"}},
     "ACME.US": {"symbolType": "CFD", "identifiers": {"ISIN": "US0000000001"}},
@@ -21,13 +21,6 @@ SYMBOLS = {
     "LUXFUND.XETRA": {"symbolType": "STOCK", "identifiers": {"ISIN": "LU0000000007"}},
     "ODD.XYZ": {"symbolType": "STOCK", "identifiers": {}},
 }
-
-
-@pytest.fixture(autouse=True)
-def flat_rate(monkeypatch):
-    monkeypatch.setattr(
-        calculator, "get_rate", lambda currency, d: Decimal("1") if currency == "PLN" else RATE
-    )
 
 
 class _Export:
@@ -61,12 +54,12 @@ class _Export:
         if cash is not None:
             self.row(when, "TRADE", currency, cash, symbolId=symbol, orderId=order)
 
-    def run(self, tmp_path: Path) -> list[YearReport]:
+    def run(self, tmp_path: Path, rates: StubRates | None = None) -> list[YearReport]:
         data = tmp_path / "data"
         data.mkdir(exist_ok=True)
         (data / "transactions.json").write_text(json.dumps(self.rows))
         (data / "symbols.json").write_text(json.dumps(SYMBOLS))
-        reports, _ = calculator.calculate(data / "transactions.json")
+        reports, _ = calculator.calculate(data / "transactions.json", rates=rates or StubRates())
         return reports
 
 
@@ -214,14 +207,13 @@ class TestCsvRows:
 
         assert self._amounts(row) == ("0.00", "400.00", "0.00", "1600.00")
 
-    def test_cfd_row_nets_each_currency_on_its_own(self, tmp_path, monkeypatch):
-        rates = {date(2025, 5, 5): Decimal("5.0"), date(2025, 5, 6): Decimal("4.0")}
-        monkeypatch.setattr(calculator, "get_rate", lambda currency, d: rates[d])
+    def test_cfd_row_nets_each_currency_on_its_own(self, tmp_path):
+        by_day = {date(2025, 5, 5): Decimal("5.0"), date(2025, 5, 6): Decimal("4.0")}
         x = _Export()
         x.trade(date(2025, 5, 5), "ACME.US", "10", "50", None)
         x.trade(date(2025, 5, 6), "ACME.US", "-10", "60", "100")
 
-        (row,) = self._rows(x.run(tmp_path), tmp_path)
+        (row,) = self._rows(x.run(tmp_path, StubRates(by=lambda currency, d: by_day[d])), tmp_path)
 
         assert self._amounts(row) == ("100.00", "0.00", "0.00", "100.00")
 

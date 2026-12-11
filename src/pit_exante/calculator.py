@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -16,6 +16,7 @@ from .fifo import FifoEngine
 from .models import (
     BARE_CURRENCIES,
     TAX_RATE,
+    CalculationStopped,
     CountryDividend,
     DividendEvent,
     InstrumentKind,
@@ -32,7 +33,7 @@ from .models import (
     read_json,
     to_pln,
 )
-from .nbp import get_rate, save_cache_if_dirty
+from .nbp import Rates
 from .parser import is_instrument_trade, parse_transactions
 from .symbol_metadata import classify as classify_kind
 
@@ -112,7 +113,7 @@ def _timestamp_date(t: Transaction) -> date:
 
 def _require[T](t: Transaction, value: T | None, missing: str) -> T:
     if value is None:
-        raise ValueError(
+        raise CalculationStopped(
             f"{t.operation_type} {t.sum} {t.asset} (uuid={t.uuid}) has {missing}. Check the row in the broker's "
             f"statement: if it has the field, download the history again (pit-exante-download); if not, ask "
             f"Exante to correct the row."
@@ -200,13 +201,13 @@ class _Orders:
         return self.commission.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
 
 
-def _fx_commission_event(t: Transaction, symbol: str, orders: _Orders) -> TaxEvent | None:
+def _fx_commission_event(t: Transaction, symbol: str, orders: _Orders, rates: Rates) -> TaxEvent | None:
     commission = orders.commission_of(t)
     if commission <= 0:
         return None
     currency = _require_currency(t)
     tx_date = orders.trade_date(t)
-    nbp_rate = get_rate(currency, tx_date)
+    nbp_rate = rates.rate(currency, tx_date)
     return TaxEvent(
         date=tx_date,
         symbol=symbol,
@@ -230,12 +231,13 @@ def _handle_trade(
     fifo: FifoEngine,
     tax_events: list[TaxEvent],
     stock_short_sales: list[ShortSale],
+    rates: Rates,
 ) -> None:
     currency = _require_currency(t)
     account = main_account(t.account_id)
     tx_date = orders.trade_date(t)
     commission = orders.commission_of(t)
-    nbp_rate = get_rate(currency, tx_date)
+    nbp_rate = rates.rate(currency, tx_date)
     quantity = abs(t.sum)
 
     # A security's cash leg is the exact traded value; a CFD's is only the P&L difference.
@@ -336,32 +338,40 @@ def _corporate_action_events(transactions: list[Transaction]) -> dict[str, list[
 
     events: dict[str, list[Transaction]] = {}
     for symbol, rows in by_symbol.items():
-        share_days: dict[date, list[Transaction]] = defaultdict(list)
-        cash_rows = []
-        for r in rows:
-            if _is_share_leg(r):
-                share_days[_effective_date(r)].append(r)
-            else:
-                cash_rows.append(r)
-        for day, legs in share_days.items():
-            if sum(r.sum < 0 for r in legs) > 1 or sum(r.sum > 0 for r in legs) > 1:
-                raise ValueError(
-                    f"Corporate actions on {symbol} ({day.isoformat()}): more than one removal or addition "
-                    f"of shares on one day, so they cannot be paired. {_CORPORATE_ACTION_NEXT_STEP}"
-                )
-        for c in cash_rows:
-            day = _effective_date(c)
-            near = [d for d in share_days if 0 <= (day - d).days <= _CASH_PAIRING_DAYS]
-            if len(near) != 1 or any(not _is_share_leg(r) for r in share_days[near[0]]):
-                raise ValueError(
-                    f"Corporate action cash {c.sum} {c.asset} on {symbol} ({day.isoformat()}) cannot be paired "
-                    f"with one share event of the {_CASH_PAIRING_DAYS} days before it. {_CORPORATE_ACTION_NEXT_STEP}"
-                )
-            share_days[near[0]].append(c)
-        for legs in share_days.values():
+        for legs in _corporate_actions_of(symbol, rows):
             for r in legs:
                 events[r.uuid] = legs
     return events
+
+
+def _corporate_actions_of(symbol: str, rows: list[Transaction]) -> list[list[Transaction]]:
+    share_days: dict[date, list[Transaction]] = defaultdict(list)
+    cash_rows = []
+    for r in rows:
+        if _is_share_leg(r):
+            share_days[_effective_date(r)].append(r)
+        else:
+            cash_rows.append(r)
+    for day, legs in share_days.items():
+        if sum(r.sum < 0 for r in legs) > 1 or sum(r.sum > 0 for r in legs) > 1:
+            raise CalculationStopped(
+                f"Corporate actions on {symbol} ({day.isoformat()}): more than one removal or addition "
+                f"of shares on one day, so they cannot be paired. {_CORPORATE_ACTION_NEXT_STEP}"
+            )
+    for c in cash_rows:
+        _pair_cash(symbol, c, share_days)
+    return list(share_days.values())
+
+
+def _pair_cash(symbol: str, c: Transaction, share_days: dict[date, list[Transaction]]) -> None:
+    day = _effective_date(c)
+    near = [d for d in share_days if 0 <= (day - d).days <= _CASH_PAIRING_DAYS]
+    if len(near) != 1 or any(not _is_share_leg(r) for r in share_days[near[0]]):
+        raise CalculationStopped(
+            f"Corporate action cash {c.sum} {c.asset} on {symbol} ({day.isoformat()}) cannot be paired "
+            f"with one share event of the {_CASH_PAIRING_DAYS} days before it. {_CORPORATE_ACTION_NEXT_STEP}"
+        )
+    share_days[near[0]].append(c)
 
 
 def _handle_corporate_action(
@@ -370,6 +380,7 @@ def _handle_corporate_action(
     fifo: FifoEngine,
     tax_events: list[TaxEvent],
     processed_uuids: set[str],
+    rates: Rates,
 ) -> None:
     """Apply a reverse split: old shares removed, new ones added, the fraction paid in cash.
 
@@ -395,7 +406,7 @@ def _handle_corporate_action(
 
     if not (removal and addition):
         legs = ", ".join(f"{ct.asset} {ct.sum}" for ct in ca_txns)
-        raise ValueError(
+        raise CalculationStopped(
             f"Corporate action on {symbol} ({_effective_date(t).isoformat()}) is not a reverse split "
             f"with old and new shares: {legs}. A cash takeover, spin-off or merger needs its own rule."
         )
@@ -403,10 +414,10 @@ def _handle_corporate_action(
     removal_date = _effective_date(removal)
     fifo_acct_removal = main_account(removal.account_id)
     currency = _require_currency(removal)
-    nbp_rate = get_rate(currency, removal_date)
+    nbp_rate = rates.rate(currency, removal_date)
     cash_amount = Decimal(str(fractional_cash.sum)) if fractional_cash else None
     cash_nbp = (
-        get_rate(_require_currency(fractional_cash), _effective_date(fractional_cash))
+        rates.rate(_require_currency(fractional_cash), _effective_date(fractional_cash))
         if fractional_cash
         else nbp_rate
     )
@@ -443,7 +454,7 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
         return tx_date
     if chosen == corrected:
         return date(corrected, 12, 31)
-    raise ValueError(
+    raise CalculationStopped(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) corrects tax year "
         f"{corrected}: {t.comment!r}. A refund belongs to {tx_date.year}, the year it was received (art. 45 ust. 3a "
         f"of the PIT act); for an additional withholding the act names no year. Write the chosen year under its uuid "
@@ -452,7 +463,7 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
     )
 
 
-def _tax_correction(
+def _correction_event(
     t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
 ) -> DividendEvent:
     """A tax row with no dividend to attach to; a refund (a positive row) lowers the tax paid."""
@@ -469,14 +480,6 @@ def _tax_correction(
         comment=t.comment or "",
         country=country,
     )
-
-
-def _paper_tax_correction(
-    t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
-) -> DividendEvent:
-    if t.operation_type == "US TAX":
-        return _tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years)
-    return _tax_correction(t, symbol, country, nbp_rate, tax_years)
 
 
 @dataclass
@@ -501,7 +504,7 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
             key = tuple(refund.dividends)
             refunded[key] += t.sum
             if refunded[key] > sum(d.tax_withheld for d in refund.dividends):
-                raise ValueError(
+                raise CalculationStopped(
                     f"Over-refund detected: refund {t.sum} {t.currency} (uuid={t.uuid}) received "
                     f"{refund.received.isoformat()}, with the earlier refunds of the same tax, exceeds the tax "
                     f"withheld on {refund.what}. {_OVER_REFUND_NEXT_STEP}"
@@ -527,7 +530,7 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
         )
 
 
-def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
+def _deducted_tax_refunded(refund: _LaterYearRefund) -> CalculationStopped:
     t, received = refund.row, refund.received
     cover = (
         f"the tax withheld above the treaty limit and not deducted in {refund.year} does not cover it, so it returns "
@@ -535,7 +538,7 @@ def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
         if refund.dividends
         else f"the account has no {refund.what}, so whether it returns deducted tax is unknown"
     )
-    return ValueError(
+    return CalculationStopped(
         f"Refund cross-year detected: {t.sum} {t.currency} received {received.isoformat()} (uuid={t.uuid}) relates "
         f"to {refund.what}, and {cover}. Under art. 45 ust. 3a of the PIT act the return for {refund.year} "
         f"stays as filed and the deducted part is added back in the return for {received.year}. No source names a "
@@ -547,8 +550,8 @@ def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
     )
 
 
-def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> ValueError:
-    return ValueError(
+def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> CalculationStopped:
+    return CalculationStopped(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) changes the tax "
         f"withheld on {what}, an earlier year. The PIT act names no "
         f"year for an additional withholding: decide it with a tax adviser, book it by hand and take the row out of "
@@ -571,165 +574,362 @@ def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
         div.tax_withheld_pln += to_pln(amount, rate)
 
 
-def _handle_tax_withheld(
-    t: Transaction,
-    dividend_events: list[DividendEvent],
-    dividend_by_uuid: dict[str, DividendEvent],
-    dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]],
-    dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
-    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]],
-    unlinked_tax_entries: list[Transaction],
-    country_of: Callable[[str, str | None], str],
-    tax_years: dict[str, int],
-) -> _LaterYearRefund | None:
-    tx_date = _timestamp_date(t)
-    tax_amount = abs(t.sum)
-    nbp_rate = get_rate(_require_currency(t), tx_date)
-    tax_pln = to_pln(tax_amount, nbp_rate)
+def _add_tax(div: DividendEvent, amount: Decimal, amount_pln: Decimal) -> None:
+    div.tax_withheld += amount
+    div.tax_withheld_pln += amount_pln
 
-    parent = None
-    if t.parent_uuid in dividend_by_uuid:
-        div = dividend_by_uuid[t.parent_uuid]
-        parent = (div, div.nbp_rate, False)
-    elif t.parent_uuid in tax_to_dividend_map:
-        parent = tax_to_dividend_map[t.parent_uuid]
-    if parent is not None:
-        div, parent_rate, parent_is_refund = parent
-        if div.date.year < tx_date.year:
-            if t.sum < 0:
-                raise _later_year_withholding(
-                    t, tx_date, f"the {div.symbol} dividend of {div.date.isoformat()}"
-                )
-            what = f"the {div.symbol} dividend of {div.date.isoformat()}"
-            return _LaterYearRefund(t, tx_date, what, div.date.year, [div], parent_rate)
-        rate = parent_rate if t.sum > 0 or parent_is_refund else nbp_rate
-        _book_tax_row(div, t, rate)
-        tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
-        return None
 
+def _book_refund(div: DividendEvent, t: Transaction) -> None:
+    """The change of the rounded total at the dividend's rate, so rows booked at other rates keep their złoty."""
+    withheld = div.tax_withheld
+    div.tax_withheld -= t.sum
+    div.tax_withheld_pln -= to_pln(withheld, div.nbp_rate) - to_pln(div.tax_withheld, div.nbp_rate)
+    if div.tax_withheld < 0:
+        raise CalculationStopped(
+            f"Over-refund detected: refund {t.sum} {t.currency} "
+            f"(uuid={t.uuid}) exceeds original WHT for "
+            f"{div.symbol} on "
+            f"{div.date.isoformat()}. "
+            f"parent.tax_withheld would become "
+            f"{div.tax_withheld}. "
+            f"{_OVER_REFUND_NEXT_STEP}"
+        )
+
+
+@dataclass(frozen=True)
+class _AttachAtRate:
+    """The row's amount at `rate`: a refund, or a row reversing one, takes its parent's rate (ADR-0014)."""
+
+    dividend: DividendEvent
+    rate: Decimal
+
+
+@dataclass(frozen=True)
+class _AttachSigned:
+    """A dividend booked within a minute or two of the row; the row's amount is signed and converted at its rate."""
+
+    dividend: DividendEvent
+    rate: Decimal
+
+
+@dataclass(frozen=True)
+class _AttachWithholding:
+    """An additional withholding, added at the row's rate to a dividend of the same day."""
+
+    dividend: DividendEvent
+    rate: Decimal
+
+
+@dataclass(frozen=True)
+class _AttachRefund:
+    """A refund of tax withheld on a dividend of the year it is received."""
+
+    dividend: DividendEvent
+
+
+@dataclass(frozen=True)
+class _BookAsCorrection:
+    """A tax row with no dividend to attach to, reported as a change of the tax paid in the country."""
+
+    symbol: str
+    country: str
+    rate: Decimal
+
+
+@dataclass(frozen=True)
+class _Defer:
+    """No dividend of the row's paper read so far is booked within a minute of it; retried after the pass."""
+
+
+@dataclass(frozen=True)
+class _Stop:
+    error: CalculationStopped
+
+
+type Decision = (
+    _AttachAtRate
+    | _AttachSigned
+    | _AttachWithholding
+    | _AttachRefund
+    | _LaterYearRefund
+    | _BookAsCorrection
+    | _Defer
+    | _Stop
+)
+
+
+@dataclass
+class DividendLedger:
+    """The dividends booked so far, in file order, indexed for the tax rows that follow them.
+
+    `events` also holds the tax corrections; `tax_rows` maps a booked tax row's uuid to its dividend,
+    the rate it was booked at and whether it was a refund, for a later row naming it as parent.
+    """
+
+    events: list[DividendEvent] = field(default_factory=list)
+    by_uuid: dict[str, DividendEvent] = field(default_factory=dict)
+    by_symbol_day: dict[tuple[str, str], list[DividendEvent]] = field(default_factory=dict)
+    by_symbol: dict[str, list[tuple[int, DividendEvent]]] = field(default_factory=dict)
+    tax_rows: dict[str, tuple[DividendEvent, Decimal, bool]] = field(default_factory=dict)
+    deferred: list[Transaction] = field(default_factory=list)
+    later_year_refunds: list[_LaterYearRefund] = field(default_factory=list)
+
+    def add_dividend(self, t: Transaction, div: DividendEvent) -> None:
+        self.events.append(div)
+        self.by_uuid[t.uuid] = div
+        self.by_symbol_day.setdefault((div.symbol, div.date.isoformat()), []).append(div)
+        self.by_symbol.setdefault(div.symbol, []).append((t.timestamp, div))
+
+
+@dataclass(frozen=True)
+class LinkContext:
+    rates: Rates
+    country_of: Callable[[str, str | None], str]
+    tax_years: dict[str, int]
+
+
+def link(t: Transaction, ledger: DividendLedger, context: LinkContext) -> Decision:
+    """Where a tax row goes, read from the dividends booked before it; changes nothing."""
+    booked = _timestamp_date(t)
+    rate = context.rates.rate(_require_currency(t), booked)
+    by_parent = _by_parent(t, booked, rate, ledger)
+    if by_parent is not None:
+        return by_parent
     if (
         t.operation_type == "TAX"
         and not t.parent_uuid
         and t.symbol_id
-        and not (t.sum > 0 and _names_earlier_year(t, tx_date))
+        and not (t.sum > 0 and _names_earlier_year(t, booked))
     ):
-        matched = _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol)
-        if matched is None:
-            unlinked_tax_entries.append(t)
-        else:
-            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
+        div = _by_booking_time(t, ledger, t.symbol_id)
+        if div is None:
+            return _Defer()
+        return _AttachSigned(div, rate)
+    return _by_comment(t, booked, rate, ledger, context.country_of)
+
+
+def _by_parent(t: Transaction, booked: date, rate: Decimal, ledger: DividendLedger) -> Decision | None:
+    """The dividend of the row's parent, a dividend or a tax row booked on one; None for no such parent."""
+    if t.parent_uuid in ledger.by_uuid:
+        div = ledger.by_uuid[t.parent_uuid]
+        parent_rate, parent_is_refund = div.nbp_rate, False
+    elif t.parent_uuid in ledger.tax_rows:
+        div, parent_rate, parent_is_refund = ledger.tax_rows[t.parent_uuid]
+    else:
         return None
+    if div.date.year < booked.year:
+        what = f"the {div.symbol} dividend of {div.date.isoformat()}"
+        if t.sum < 0:
+            return _Stop(_later_year_withholding(t, booked, what))
+        return _LaterYearRefund(t, booked, what, div.date.year, [div], parent_rate)
+    return _AttachAtRate(div, parent_rate if t.sum > 0 or parent_is_refund else rate)
 
-    unlinked = f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to no dividend"
-    if t.parent_uuid:
-        unlinked += f" (its parent {t.parent_uuid} is no dividend in the transactions file)"
+
+def _by_booking_time(
+    t: Transaction, ledger: DividendLedger, symbol: str, max_delta_ms: int = 60_000
+) -> DividendEvent | None:
+    """The dividend of `symbol` booked closest in time to the row, within the window.
+
+    Exante books a dividend and its tax within milliseconds of each other, under different valueDates.
+    """
+    best_div = None
+    best_delta = float("inf")
+    for ts, div in ledger.by_symbol.get(symbol, []):
+        delta = abs(ts - t.timestamp)
+        if delta < best_delta and delta < max_delta_ms:
+            best_delta = delta
+            best_div = div
+    return best_div
+
+
+def _by_comment(
+    t: Transaction,
+    booked: date,
+    rate: Decimal,
+    ledger: DividendLedger,
+    country_of: Callable[[str, str | None], str],
+) -> Decision:
+    """A row with neither a parent nor a dividend booked with it, linked through the paper its comment names."""
+    unlinked = _unlinked_message(t, booked)
     if not t.comment:
-        raise ValueError(f"{unlinked} and has no comment naming one. {_UNLINKED_TAX_ROW_NEXT_STEP}")
-
-    us_tax = t.operation_type == "US TAX"
+        return _Stop(
+            CalculationStopped(f"{unlinked} and has no comment naming one. {_UNLINKED_TAX_ROW_NEXT_STEP}")
+        )
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
-        if not us_tax:
-            raise ValueError(
-                f"{unlinked} and its comment names no paper, so the country that took the tax is unknown. "
-                f"{_UNLINKED_TAX_ROW_NEXT_STEP}"
+        if t.operation_type != "US TAX":
+            return _Stop(
+                CalculationStopped(
+                    f"{unlinked} and its comment names no paper, so the country that took the tax is unknown. "
+                    f"{_UNLINKED_TAX_ROW_NEXT_STEP}"
+                )
             )
-        dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
-        return None
-
-    if symbol not in dividend_txns_by_symbol:
+        return _BookAsCorrection(_US_TAX_RECALC, "US", rate)
+    if symbol not in ledger.by_symbol:
         country = country_of(symbol, t.currency)
         if country == "??":
-            raise UnknownCountryError(
-                f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
+            return _Stop(
+                UnknownCountryError(
+                    f"{t.currency} tax correction for {symbol} on {booked.isoformat()} (account={t.account_id})"
+                )
             )
-        dividend_events.append(_paper_tax_correction(t, symbol, country, nbp_rate, tax_years))
-        return None
+        return _decide_correction(t, symbol, country, rate)
+    by_paper = _by_paper(t, symbol, booked, rate, ledger)
+    if by_paper is None:
+        return _decide_correction(t, symbol, country_of(symbol, t.currency), rate)
+    return by_paper
 
-    earlier = [
+
+def _by_paper(
+    t: Transaction, symbol: str, booked: date, rate: Decimal, ledger: DividendLedger
+) -> Decision | None:
+    """A row whose comment names a paper with dividends; None for a refund no dividend of it takes."""
+    earlier = _earlier_dividends(t, symbol, ledger)
+    named = _by_payment_date(t, earlier)
+    stated = None if named is not None else _stated_year(t.comment)
+    if named is not None:
+        year = named.date.year
+    else:
+        year = stated if stated is not None else booked.year
+
+    if year >= booked.year:
+        div = _by_booking_time(t, ledger, symbol, max_delta_ms=120_000)
+        if div is not None:
+            return _AttachSigned(div, rate)
+
+    if t.sum < 0:
+        if year < booked.year:
+            return _Stop(_later_year_withholding(t, booked, f"{symbol} dividends of {year}"))
+        return _by_same_day(t, symbol, booked, rate, ledger)
+
+    if stated is not None and year < booked.year:
+        return _by_stated_year(t, symbol, year, booked, rate, earlier)
+    if not earlier:
+        return None
+    return _refund(t, symbol, booked, named if named is not None else max(earlier, key=lambda x: x[0])[1])
+
+
+def _earlier_dividends(
+    t: Transaction, symbol: str, ledger: DividendLedger
+) -> list[tuple[int, DividendEvent]]:
+    return [
         (ts, ev)
-        for ts, ev in dividend_txns_by_symbol.get(symbol, [])
+        for ts, ev in ledger.by_symbol.get(symbol, [])
         if main_account(ev.account_id) == main_account(t.account_id)
         and ev.gross_amount > 0
         and ts < t.timestamp
     ]
-    payment = _PAYMENT_DATE.search(t.comment)
+
+
+def _by_payment_date(t: Transaction, earlier: list[tuple[int, DividendEvent]]) -> DividendEvent | None:
+    """The latest dividend whose comment carries the payment date (PD) the row's comment names."""
+    payment = _PAYMENT_DATE.search(t.comment or "")
     named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
-    stated = None if named else _stated_year(t.comment)
-    if named:
-        named_year = max(named, key=lambda x: x[0])[1].date.year
-    else:
-        named_year = stated if stated is not None else tx_date.year
+    return max(named, key=lambda x: x[0])[1] if named else None
 
-    if named_year >= tx_date.year:
-        sign_amount = tax_amount if t.sum < 0 else -tax_amount
-        sign_pln = tax_pln if t.sum < 0 else -tax_pln
-        matched = _match_tax_by_timestamp(
-            t,
-            sign_amount,
-            sign_pln,
-            dividend_txns_by_symbol,
-            max_delta_ms=120_000,
-            symbol_override=symbol,
-        )
-        if matched is not None:
-            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
-            return None
 
-    if t.sum < 0:
-        if named_year < tx_date.year:
-            raise _later_year_withholding(t, tx_date, f"{symbol} dividends of {named_year}")
-        key = (symbol, tx_date.isoformat())
-        matching_divs = dividend_by_symbol_date.get(key, [])
-        if not matching_divs:
-            raise ValueError(
-                f"Additional withholding {t.sum} {t.currency} for {symbol} on {tx_date.isoformat()} "
+def _by_same_day(
+    t: Transaction, symbol: str, booked: date, rate: Decimal, ledger: DividendLedger
+) -> _AttachWithholding | _Stop:
+    same_day = ledger.by_symbol_day.get((symbol, booked.isoformat()), [])
+    if not same_day:
+        return _Stop(
+            CalculationStopped(
+                f"Additional withholding {t.sum} {t.currency} for {symbol} on {booked.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend paid that day. {_UNLINKED_TAX_ROW_NEXT_STEP}"
             )
-        div = matching_divs[0]
-        div.tax_withheld += tax_amount
-        div.tax_withheld_pln += tax_pln
-        return None
-
-    # Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns.
-    parent_div = None
-    if stated is not None and named_year < tx_date.year:
-        of_year = [ev for _, ev in earlier if ev.date.year == named_year]
-        if earlier:
-            rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
-            return _LaterYearRefund(
-                t, tx_date, f"{symbol} dividends of {named_year}", named_year, of_year, rate
-            )
-    elif earlier:
-        parent_div = max(named or earlier, key=lambda x: x[0])[1]
-        if parent_div.date.year < tx_date.year:
-            what = f"the {symbol} dividend of {parent_div.date.isoformat()}"
-            return _LaterYearRefund(t, tx_date, what, parent_div.date.year, [parent_div], parent_div.nbp_rate)
-
-    if parent_div is not None:
-        withheld = parent_div.tax_withheld
-        parent_div.tax_withheld -= t.sum
-        # The change of the rounded total at the dividend's rate, so rows booked at other rates keep their złoty.
-        parent_div.tax_withheld_pln -= to_pln(withheld, parent_div.nbp_rate) - to_pln(
-            parent_div.tax_withheld, parent_div.nbp_rate
         )
-        if parent_div.tax_withheld < 0:
-            raise ValueError(
-                f"Over-refund detected: refund {t.sum} {t.currency} "
-                f"(uuid={t.uuid}) exceeds original WHT for "
-                f"{parent_div.symbol} on "
-                f"{parent_div.date.isoformat()}. "
-                f"parent.tax_withheld would become "
-                f"{parent_div.tax_withheld}. "
-                f"{_OVER_REFUND_NEXT_STEP}"
-            )
-        tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate, True)
-        return None
+    return _AttachWithholding(same_day[0], rate)
 
-    dividend_events.append(
-        _paper_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years)
+
+def _by_stated_year(
+    t: Transaction,
+    symbol: str,
+    year: int,
+    booked: date,
+    rate: Decimal,
+    earlier: list[tuple[int, DividendEvent]],
+) -> _LaterYearRefund | None:
+    """A refund whose comment names an earlier tax year returns tax on the paper's dividends of that year."""
+    if not earlier:
+        return None
+    of_year = [ev for _, ev in earlier if ev.date.year == year]
+    return _LaterYearRefund(
+        t,
+        booked,
+        f"{symbol} dividends of {year}",
+        year,
+        of_year,
+        max((ev.nbp_rate for ev in of_year), default=rate),
     )
-    return None
+
+
+def _refund(
+    t: Transaction, symbol: str, booked: date, div: DividendEvent
+) -> _LaterYearRefund | _AttachRefund:
+    """Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns."""
+    if div.date.year < booked.year:
+        what = f"the {symbol} dividend of {div.date.isoformat()}"
+        return _LaterYearRefund(t, booked, what, div.date.year, [div], div.nbp_rate)
+    return _AttachRefund(div)
+
+
+def _decide_correction(t: Transaction, symbol: str, country: str, rate: Decimal) -> _BookAsCorrection:
+    if t.operation_type == "US TAX":
+        return _BookAsCorrection(_US_TAX_RECALC, "US", rate)
+    return _BookAsCorrection(symbol, country, rate)
+
+
+def _unlinked_message(t: Transaction, booked: date) -> str:
+    unlinked = f"{t.operation_type} {t.sum} {t.currency} on {booked.isoformat()} (uuid={t.uuid}) links to no dividend"
+    if t.parent_uuid:
+        unlinked += f" (its parent {t.parent_uuid} is no dividend in the transactions file)"
+    return unlinked
+
+
+def book(t: Transaction, decision: Decision, ledger: DividendLedger, context: LinkContext) -> None:
+    """Carry out the decision `link` took for the row; the only place a tax row changes a dividend."""
+    match decision:
+        case _AttachAtRate(div, rate):
+            _book_tax_row(div, t, rate)
+            ledger.tax_rows[t.uuid] = (div, rate, t.sum > 0)
+        case _AttachSigned(div, rate):
+            _add_tax(div, -t.sum, to_pln(-t.sum, rate))
+            ledger.tax_rows[t.uuid] = (div, rate, t.sum > 0)
+        case _AttachWithholding(div, rate):
+            _add_tax(div, abs(t.sum), to_pln(abs(t.sum), rate))
+        case _AttachRefund(div):
+            _book_refund(div, t)
+            ledger.tax_rows[t.uuid] = (div, div.nbp_rate, True)
+        case _LaterYearRefund():
+            ledger.later_year_refunds.append(decision)
+            if decision.dividends:
+                latest = max(decision.dividends, key=lambda d: d.date)
+                ledger.tax_rows[t.uuid] = (latest, decision.rate, True)
+        case _BookAsCorrection(symbol, country, rate):
+            ledger.events.append(_correction_event(t, symbol, country, rate, context.tax_years))
+        case _Defer():
+            ledger.deferred.append(t)
+        case _Stop(error):
+            raise error
+        case _:
+            assert_never(decision)
+
+
+def _book_deferred(ledger: DividendLedger, context: LinkContext) -> None:
+    """A tax row can be booked a moment before its dividend; link the deferred rows now that all dividends exist."""
+    for t in ledger.deferred:
+        tx_date = _timestamp_date(t)
+        currency = _require_currency(t)
+        rate = context.rates.rate(currency, tx_date)
+        div = _by_booking_time(t, ledger, _require(t, t.symbol_id, "no symbolId"))
+        if div is None:
+            raise CalculationStopped(
+                f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
+                f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
+                f"so there is no dividend to deduct it from. {_UNLINKED_TAX_ROW_NEXT_STEP}"
+            )
+        book(t, _AttachSigned(div, rate), ledger, context)
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
@@ -751,41 +951,10 @@ def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
     return None
 
 
-def _match_tax_by_timestamp(
-    tax_txn: Transaction,
-    tax_amount: Decimal,
-    tax_pln: Decimal,
-    dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
-    max_delta_ms: int = 60_000,
-    symbol_override: str | None = None,
-) -> DividendEvent | None:
-    """Add the tax to the dividend of the same symbol booked closest in time and return it; None when none is near.
-
-    Exante emits TAX and DIVIDEND with nearly identical timestamps (within ms)
-    but different valueDates.
-    tax_amount/tax_pln can be negative for refunds.
-    """
-    symbol = symbol_override or tax_txn.symbol_id
-    if not symbol or symbol not in dividend_txns_by_symbol:
-        return None
-
-    best_div = None
-    best_delta = float("inf")
-    for ts, div_event in dividend_txns_by_symbol[symbol]:
-        delta = abs(ts - tax_txn.timestamp)
-        if delta < best_delta and delta < max_delta_ms:
-            best_delta = delta
-            best_div = div_event
-
-    if best_div is not None:
-        best_div.tax_withheld += tax_amount
-        best_div.tax_withheld_pln += tax_pln
-    return best_div
-
-
 def calculate(
     transactions_path: str | Path,
     *,
+    rates: Rates,
     symbols_path: Path | None = None,
     overrides_path: Path | None = None,
     tax_years_path: Path | None = None,
@@ -794,280 +963,253 @@ def calculate(
 
     Returns (reports, open_positions), open_positions being the FIFO long lots after the last transaction.
     """
+    inputs = _load(transactions_path, symbols_path, overrides_path, tax_years_path)
+    indexes = _Indexes.of(inputs.transactions)
+    books = _EventPass(inputs, indexes, rates).run()
+    _classify_and_check(books, inputs)
+    reports = _aggregate(books)
+    return reports, books.fifo.get_positions()
+
+
+@dataclass(frozen=True)
+class _Inputs:
+    transactions: list[Transaction]
+    symbols: dict
+    overrides: dict
+    tax_years: dict[str, int]
+    isin_by_symbol: dict[str, str | None]
+
+    def kind_of(self, symbol: str) -> InstrumentKind:
+        return classify_kind(symbol, self.symbols, self.overrides)
+
+    def country_of(self, symbol: str, currency: str | None) -> str:
+        return derive_country(symbol, currency, isin=self.isin_by_symbol.get(symbol))
+
+
+def _load(
+    transactions_path: str | Path,
+    symbols_path: Path | None,
+    overrides_path: Path | None,
+    tax_years_path: Path | None,
+) -> _Inputs:
     transactions = parse_transactions(transactions_path)
-    orders = _Orders.index(transactions)
     symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
     tax_years_path = tax_years_path or Path(transactions_path).parent / "tax_years.json"
     tax_years: dict[str, int] = read_json(tax_years_path) if tax_years_path.exists() else {}
     isin_by_symbol = {sid: (meta.get("identifiers") or {}).get("ISIN") for sid, meta in symbols.items()}
+    return _Inputs(transactions, symbols, overrides, tax_years, isin_by_symbol)
 
-    def country_of(symbol: str, currency: str | None) -> str:
-        return derive_country(symbol, currency, isin=isin_by_symbol.get(symbol))
 
-    fifo = FifoEngine()
-    tax_events: list[TaxEvent] = []
-    dividend_events: list[DividendEvent] = []
-    stock_short_sales: list[ShortSale] = []
-    year_end: dict[int, tuple[dict, dict]] = {}
+@dataclass(frozen=True)
+class _Indexes:
+    """What a row needs from rows elsewhere in the file: its order's legs, the rows of its split or corporate action."""
 
-    dividend_by_uuid: dict[str, DividendEvent] = {}
-    dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]] = defaultdict(list)
-    dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]] = defaultdict(list)
-    unlinked_tax_entries: list[Transaction] = []
-    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]] = {}
-    later_year_refunds: list[_LaterYearRefund] = []
+    orders: _Orders
+    splits: dict[tuple[str, str], list[Transaction]]
+    corporate_actions: dict[str, list[Transaction]]
 
-    stock_splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
+    @classmethod
+    def of(cls, transactions: list[Transaction]) -> _Indexes:
+        return cls(
+            orders=_Orders.index(transactions),
+            splits=_split_rows(transactions),
+            corporate_actions=_corporate_action_events(transactions),
+        )
 
+
+def _split_rows(transactions: list[Transaction]) -> dict[tuple[str, str], list[Transaction]]:
+    splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
     for t in transactions:
         if t.operation_type == "STOCK SPLIT" and t.symbol_id:
-            key = (t.symbol_id, t.value_date.isoformat() if t.value_date else "")
-            stock_splits[key].append(t)
+            splits[(t.symbol_id, t.value_date.isoformat() if t.value_date else "")].append(t)
+    return splits
 
-    ca_events = _corporate_action_events(transactions)
 
-    processed_uuids: set[str] = set()
-    current_year = _timestamp_date(transactions[0]).year if transactions else 0
+@dataclass
+class _Books:
+    fifo: FifoEngine = field(default_factory=FifoEngine)
+    tax_events: list[TaxEvent] = field(default_factory=list)
+    stock_short_sales: list[ShortSale] = field(default_factory=list)
+    ledger: DividendLedger = field(default_factory=DividendLedger)
+    year_end: dict[int, tuple[dict, dict]] = field(default_factory=dict)
 
-    for t in transactions:
-        while _timestamp_date(t).year > current_year:
+
+class _EventPass:
+    """Each row once, in file order, with the open positions copied at each year's end.
+
+    A split or corporate action applies all its rows at the first of them; a tax row links to the dividends
+    booked before it.
+    """
+
+    def __init__(self, inputs: _Inputs, indexes: _Indexes, rates: Rates) -> None:
+        self.inputs = inputs
+        self.indexes = indexes
+        self.rates = rates
+        self.linking = LinkContext(rates, inputs.country_of, inputs.tax_years)
+        self.books = _Books()
+        self.processed_uuids: set[str] = set()
+
+    def run(self) -> _Books:
+        transactions = self.inputs.transactions
+        fifo, year_end = self.books.fifo, self.books.year_end
+        current_year = _timestamp_date(transactions[0]).year if transactions else 0
+        for t in transactions:
+            while _timestamp_date(t).year > current_year:
+                year_end[current_year] = fifo.snapshot()
+                current_year += 1
+            if t.uuid not in self.processed_uuids:
+                self._row(t)
+        if transactions:
             year_end[current_year] = fifo.snapshot()
-            current_year += 1
+        _book_deferred(self.books.ledger, self.linking)
+        return self.books
 
-        if t.uuid in processed_uuids:
-            continue
-
+    def _row(self, t: Transaction) -> None:
         category = classify(t)
-
+        books, rates = self.books, self.rates
         match category:
             case TaxCategory.BUY | TaxCategory.SELL:
-                if not is_instrument_trade(t):
-                    continue
-                symbol = _require(t, t.symbol_id, "no symbolId")
-                if t.asset.endswith(".FX"):
-                    fx_event = _fx_commission_event(t, symbol, orders)
-                    if fx_event is not None:
-                        tax_events.append(fx_event)
-                    continue
-                kind = classify_kind(symbol, symbols, overrides)
-                _handle_trade(t, symbol, kind, orders, fifo, tax_events, stock_short_sales)
-
-            case TaxCategory.COMMISSION:
-                pass  # folded into its trade through _Orders.commission
-
+                self._trade(t)
             case TaxCategory.DIVIDEND:
-                tx_date = _timestamp_date(t)
-                currency = _require_currency(t)
-                nbp_rate = get_rate(currency, tx_date)
-                symbol = t.symbol_id or t.asset
-
-                div_event = DividendEvent(
-                    date=tx_date,
-                    symbol=symbol,
-                    account_id=t.account_id,
-                    gross_amount=t.sum,
-                    gross_amount_pln=to_pln(t.sum, nbp_rate),
-                    tax_withheld=Decimal("0"),
-                    tax_withheld_pln=Decimal("0"),
-                    currency=currency,
-                    nbp_rate=nbp_rate,
-                    comment=t.comment or "",
-                    country=country_of(symbol, currency),
-                )
-                dividend_events.append(div_event)
-                dividend_by_uuid[t.uuid] = div_event
-                dividend_by_symbol_date[(symbol, tx_date.isoformat())].append(div_event)
-                dividend_txns_by_symbol[symbol].append((t.timestamp, div_event))
-
+                books.ledger.add_dividend(t, _dividend_event(t, rates, self.inputs.country_of))
             case TaxCategory.TAX_WITHHELD:
-                later_year_refund = _handle_tax_withheld(
-                    t,
-                    dividend_events,
-                    dividend_by_uuid,
-                    dividend_by_symbol_date,
-                    dividend_txns_by_symbol,
-                    tax_to_dividend_map,
-                    unlinked_tax_entries,
-                    country_of,
-                    tax_years,
-                )
-                if later_year_refund is not None:
-                    later_year_refunds.append(later_year_refund)
-                    if later_year_refund.dividends:
-                        latest = max(later_year_refund.dividends, key=lambda d: d.date)
-                        tax_to_dividend_map[t.uuid] = (latest, later_year_refund.rate, True)
-
+                book(t, link(t, books.ledger, self.linking), books.ledger, self.linking)
             case TaxCategory.SPLIT:
-                symbol = _require(t, t.symbol_id, "no symbolId")
-                comment = _require(t, t.comment, "no comment, so its ratio is unknown")
-                tx_date = _effective_date(t)
-                fifo_acct = main_account(t.account_id)
-
-                key = (symbol, tx_date.isoformat())
-                split_txns = stock_splits.get(key, [t])
-                for st in split_txns:
-                    processed_uuids.add(st.uuid)
-
-                new_for_old, old_shares = FifoEngine.parse_split_ratio(comment)
-                fifo.apply_split(
-                    account_id=fifo_acct,
-                    symbol=symbol,
-                    new_for_old=new_for_old,
-                    old_shares=old_shares,
-                )
-
+                _handle_split(t, self.indexes.splits, books.fifo, self.processed_uuids)
             case TaxCategory.CORPORATE_ACTION:
-                _handle_corporate_action(t, ca_events, fifo, tax_events, processed_uuids)
-
+                _handle_corporate_action(
+                    t,
+                    self.indexes.corporate_actions,
+                    books.fifo,
+                    books.tax_events,
+                    self.processed_uuids,
+                    rates,
+                )
             case TaxCategory.ROLLOVER_COST | TaxCategory.ROLLOVER_INCOME:
-                tax_events.append(_rollover_event(t, category))
-
+                books.tax_events.append(_rollover_event(t, category, rates))
             case TaxCategory.FEE:
-                tx_date = _effective_date(t)
-                currency = _require_currency(t)
-                nbp_rate = get_rate(currency, tx_date)
-                event = TaxEvent(
-                    date=tx_date,
-                    symbol=t.symbol_id or "FEE",
-                    account_id=t.account_id,
-                    event_type="fee",
-                    income_original=Decimal("0"),
-                    cost_original=abs(t.sum),
-                    income_pln=Decimal("0"),
-                    cost_pln=to_pln(abs(t.sum), nbp_rate),
-                    currency=currency,
-                    nbp_rate=nbp_rate,
-                    details=f"Fee: {t.sum} {currency} — {t.comment or ''}",
-                )
-                tax_events.append(event)
-
+                books.tax_events.append(_fee_event(t, rates))
             case TaxCategory.REIMBURSEMENT:
-                tx_date = _effective_date(t)
-                if t.currency not in BARE_CURRENCIES:
-                    raise ValueError(
-                        f"REIMBURSEMENT in unsupported currency {t.currency!r} "
-                        f"(uuid={t.uuid}, date={tx_date.isoformat()}). "
-                        f"Add the currency to BARE_CURRENCIES in models.py and "
-                        f"_VALID_NBP_CURRENCIES in nbp.py."
-                    )
-                nbp_rate = get_rate(t.currency, tx_date)
-                amount_orig = abs(t.sum)
-                amount_pln = to_pln(amount_orig, nbp_rate)
-                event = TaxEvent(
-                    date=tx_date,
-                    symbol=t.symbol_id or "REIMBURSEMENT",
-                    account_id=t.account_id,
-                    event_type="reimbursement",
-                    income_original=amount_orig,
-                    cost_original=Decimal("0"),
-                    income_pln=amount_pln,
-                    cost_pln=Decimal("0"),
-                    currency=t.currency,
-                    nbp_rate=nbp_rate,
-                    details=f"Broker reimbursement (PIT-36 other sources): {t.sum} {t.currency} — uuid={t.uuid}",
-                )
-                tax_events.append(event)
-
-            case TaxCategory.SKIP:
+                books.tax_events.append(_reimbursement_event(t, rates))
+            case TaxCategory.COMMISSION | TaxCategory.SKIP:
                 pass
-
             case _:
                 assert_never(category)
 
-    if transactions:
-        year_end[current_year] = fifo.snapshot()
-
-    # A tax row can be booked a moment before its dividend; retry now that all dividends exist.
-    for t in unlinked_tax_entries:
-        tx_date = _timestamp_date(t)
-        currency = _require_currency(t)
-        nbp_rate = get_rate(currency, tx_date)
-        if _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol) is None:
-            raise ValueError(
-                f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
-                f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
-                f"so there is no dividend to deduct it from. {_UNLINKED_TAX_ROW_NEXT_STEP}"
-            )
-
-    save_cache_if_dirty()
-
-    for div in dividend_events:
-        if div.gross_amount > 0 and div.tax_withheld < 0:
-            raise ValueError(
-                f"Over-refund detected: refunds of the tax withheld on the {div.symbol} dividend of "
-                f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
-                f"{div.tax_withheld} {div.currency}. {_OVER_REFUND_NEXT_STEP}"
-            )
-
-    for event in tax_events:
-        event.kind = _classify_event_kind(event, symbols, overrides)
-
-    # A CFD paying a dividend, or a dividend on an unknown instrument or from
-    # an unknown country, needs a manual decision; skipping it would file a wrong PIT.
-    for div in dividend_events:
-        if div.symbol == _US_TAX_RECALC:
-            continue
-        try:
-            kind = classify_kind(div.symbol, symbols, overrides)
-        except UnknownInstrumentError as e:
-            raise ValueError(
-                f"Unknown instrument {div.symbol} for dividend on "
-                f"{div.date.isoformat()} (account={div.account_id}). "
-                f"Add it to symbols.json or symbol_overrides.json "
-                f"next to the transactions file before running the calculator. "
-                f"({e})"
-            ) from e
-        if kind == InstrumentKind.DERIVATIVE:
-            raise ValueError(
-                f"CFD/derivative dividend not supported: {div.symbol} on {div.date.isoformat()}. "
-                f"Whether it is a foreign dividend (section G) or derivatives income (section C) "
-                f"needs a tax adviser; the calculator has a rule for neither, so add one to "
-                f"calculator.py once decided."
-            )
-        require_known(
-            div.country,
-            f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})",
+    def _trade(self, t: Transaction) -> None:
+        if not is_instrument_trade(t):
+            return
+        symbol = _require(t, t.symbol_id, "no symbolId")
+        orders, books = self.indexes.orders, self.books
+        if t.asset.endswith(".FX"):
+            fx_event = _fx_commission_event(t, symbol, orders, self.rates)
+            if fx_event is not None:
+                books.tax_events.append(fx_event)
+            return
+        kind = self.inputs.kind_of(symbol)
+        _handle_trade(
+            t, symbol, kind, orders, books.fifo, books.tax_events, books.stock_short_sales, self.rates
         )
 
-    for event in tax_events:
-        if event.kind == InstrumentKind.SECURITY and event.income_pln > 0:
-            event.country = require_known(
-                country_of(event.symbol, event.currency),
-                f"security sale {event.symbol} on {event.date.isoformat()}",
-            )
 
-    # The broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3) reports derivatives net
-    # because the client never acquires the underlying; gross overstates both sides.
-    # Opening and closing legs are converted at different days' rates, so the P&L
-    # in PLN and in the original currency can differ in sign.
-    for event in tax_events:
-        if event.kind == InstrumentKind.DERIVATIVE:
-            event.income_pln, event.cost_pln = _net(event.income_pln, event.cost_pln)
-            event.income_original, event.cost_original = _net(event.income_original, event.cost_original)
+def _handle_split(
+    t: Transaction,
+    splits: dict[tuple[str, str], list[Transaction]],
+    fifo: FifoEngine,
+    processed_uuids: set[str],
+) -> None:
+    symbol = _require(t, t.symbol_id, "no symbolId")
+    comment = _require(t, t.comment, "no comment, so its ratio is unknown")
+    tx_date = _effective_date(t)
+    fifo_acct = main_account(t.account_id)
 
-    reports = _aggregate_by_year(
-        tax_events,
-        dividend_events,
-        {s.date.year for s in stock_short_sales} | {r.received.year for r in later_year_refunds},
+    key = (symbol, tx_date.isoformat())
+    split_txns = splits.get(key, [t])
+    for st in split_txns:
+        processed_uuids.add(st.uuid)
+
+    new_for_old, old_shares = FifoEngine.parse_split_ratio(comment)
+    fifo.apply_split(
+        account_id=fifo_acct,
+        symbol=symbol,
+        new_for_old=new_for_old,
+        old_shares=old_shares,
     )
-    _book_later_year_refunds(later_year_refunds, reports)
-    final = fifo.snapshot()
-    for report in reports:
-        report.open_positions, report.open_short_positions = year_end.get(report.year, final)
-        report.stock_short_sales = [s for s in stock_short_sales if s.date.year == report.year]
-
-    return reports, fifo.get_positions()
 
 
-def _net(income: Decimal, cost: Decimal) -> tuple[Decimal, Decimal]:
-    pl = income - cost
-    return (pl, Decimal("0")) if pl >= 0 else (Decimal("0"), -pl)
+def _dividend_event(
+    t: Transaction, rates: Rates, country_of: Callable[[str, str | None], str]
+) -> DividendEvent:
+    tx_date = _timestamp_date(t)
+    currency = _require_currency(t)
+    nbp_rate = rates.rate(currency, tx_date)
+    symbol = t.symbol_id or t.asset
+
+    return DividendEvent(
+        date=tx_date,
+        symbol=symbol,
+        account_id=t.account_id,
+        gross_amount=t.sum,
+        gross_amount_pln=to_pln(t.sum, nbp_rate),
+        tax_withheld=Decimal("0"),
+        tax_withheld_pln=Decimal("0"),
+        currency=currency,
+        nbp_rate=nbp_rate,
+        comment=t.comment or "",
+        country=country_of(symbol, currency),
+    )
 
 
-def _rollover_event(t: Transaction, category: TaxCategory) -> TaxEvent:
+def _fee_event(t: Transaction, rates: Rates) -> TaxEvent:
     tx_date = _effective_date(t)
     currency = _require_currency(t)
-    nbp_rate = get_rate(currency, tx_date)
+    nbp_rate = rates.rate(currency, tx_date)
+    return TaxEvent(
+        date=tx_date,
+        symbol=t.symbol_id or "FEE",
+        account_id=t.account_id,
+        event_type="fee",
+        income_original=Decimal("0"),
+        cost_original=abs(t.sum),
+        income_pln=Decimal("0"),
+        cost_pln=to_pln(abs(t.sum), nbp_rate),
+        currency=currency,
+        nbp_rate=nbp_rate,
+        details=f"Fee: {t.sum} {currency} — {t.comment or ''}",
+    )
+
+
+def _reimbursement_event(t: Transaction, rates: Rates) -> TaxEvent:
+    tx_date = _effective_date(t)
+    if t.currency not in BARE_CURRENCIES:
+        raise CalculationStopped(
+            f"REIMBURSEMENT in unsupported currency {t.currency!r} "
+            f"(uuid={t.uuid}, date={tx_date.isoformat()}). "
+            f"Add the currency to BARE_CURRENCIES in models.py and "
+            f"_VALID_NBP_CURRENCIES in nbp.py."
+        )
+    nbp_rate = rates.rate(t.currency, tx_date)
+    amount_orig = abs(t.sum)
+    amount_pln = to_pln(amount_orig, nbp_rate)
+    return TaxEvent(
+        date=tx_date,
+        symbol=t.symbol_id or "REIMBURSEMENT",
+        account_id=t.account_id,
+        event_type="reimbursement",
+        income_original=amount_orig,
+        cost_original=Decimal("0"),
+        income_pln=amount_pln,
+        cost_pln=Decimal("0"),
+        currency=t.currency,
+        nbp_rate=nbp_rate,
+        details=f"Broker reimbursement (PIT-36 other sources): {t.sum} {t.currency} — uuid={t.uuid}",
+    )
+
+
+def _rollover_event(t: Transaction, category: TaxCategory, rates: Rates) -> TaxEvent:
+    tx_date = _effective_date(t)
+    currency = _require_currency(t)
+    nbp_rate = rates.rate(currency, tx_date)
     amount = abs(t.sum)
     amount_pln = to_pln(amount, nbp_rate)
     is_cost = category == TaxCategory.ROLLOVER_COST
@@ -1086,6 +1228,93 @@ def _rollover_event(t: Transaction, category: TaxCategory) -> TaxEvent:
     )
 
 
+def _classify_and_check(books: _Books, inputs: _Inputs) -> None:
+    """Stop on what the pass booked that no rule here covers; give each tax event its kind and each sale its country."""
+    _check_refunds(books.ledger.events)
+    for event in books.tax_events:
+        event.kind = _classify_event_kind(event, inputs.symbols, inputs.overrides)
+    for div in books.ledger.events:
+        _check_dividend(div, inputs)
+    for event in books.tax_events:
+        if event.kind == InstrumentKind.SECURITY and event.income_pln > 0:
+            event.country = require_known(
+                inputs.country_of(event.symbol, event.currency),
+                f"security sale {event.symbol} on {event.date.isoformat()}",
+            )
+
+
+def _check_refunds(dividends: list[DividendEvent]) -> None:
+    for div in dividends:
+        if div.gross_amount > 0 and div.tax_withheld < 0:
+            raise CalculationStopped(
+                f"Over-refund detected: refunds of the tax withheld on the {div.symbol} dividend of "
+                f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
+                f"{div.tax_withheld} {div.currency}. {_OVER_REFUND_NEXT_STEP}"
+            )
+
+
+def _check_dividend(div: DividendEvent, inputs: _Inputs) -> None:
+    """A CFD paying a dividend, or a dividend on an unknown instrument or from an unknown country, needs a manual
+    decision; skipping it would file a wrong PIT."""
+    if div.symbol == _US_TAX_RECALC:
+        return
+    try:
+        kind = inputs.kind_of(div.symbol)
+    except UnknownInstrumentError as e:
+        raise CalculationStopped(
+            f"Unknown instrument {div.symbol} for dividend on "
+            f"{div.date.isoformat()} (account={div.account_id}). "
+            f"Add it to symbols.json or symbol_overrides.json "
+            f"next to the transactions file before running the calculator. "
+            f"({e})"
+        ) from e
+    if kind == InstrumentKind.DERIVATIVE:
+        raise CalculationStopped(
+            f"CFD/derivative dividend not supported: {div.symbol} on {div.date.isoformat()}. "
+            f"Whether it is a foreign dividend (section G) or derivatives income (section C) "
+            f"needs a tax adviser; the calculator has a rule for neither, so add one to "
+            f"calculator.py once decided."
+        )
+    require_known(
+        div.country,
+        f"{div.currency} dividend {div.symbol} on {div.date.isoformat()} (account={div.account_id})",
+    )
+
+
+def _aggregate(books: _Books) -> list[YearReport]:
+    _net_derivatives(books.tax_events)
+    ledger = books.ledger
+    reports = _aggregate_by_year(
+        books.tax_events,
+        ledger.events,
+        {s.date.year for s in books.stock_short_sales} | {r.received.year for r in ledger.later_year_refunds},
+    )
+    _book_later_year_refunds(ledger.later_year_refunds, reports)
+    final = books.fifo.snapshot()
+    for report in reports:
+        report.open_positions, report.open_short_positions = books.year_end.get(report.year, final)
+        report.stock_short_sales = [s for s in books.stock_short_sales if s.date.year == report.year]
+    return reports
+
+
+def _net_derivatives(tax_events: list[TaxEvent]) -> None:
+    """The broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3) reports derivatives net because the client never
+    acquires the underlying; gross overstates both sides.
+
+    Opening and closing legs are converted at different days' rates, so the P&L in PLN and in the original
+    currency can differ in sign.
+    """
+    for event in tax_events:
+        if event.kind == InstrumentKind.DERIVATIVE:
+            event.income_pln, event.cost_pln = _net(event.income_pln, event.cost_pln)
+            event.income_original, event.cost_original = _net(event.income_original, event.cost_original)
+
+
+def _net(income: Decimal, cost: Decimal) -> tuple[Decimal, Decimal]:
+    pl = income - cost
+    return (pl, Decimal("0")) if pl >= 0 else (Decimal("0"), -pl)
+
+
 def _aggregate_by_year(
     tax_events: list[TaxEvent],
     dividend_events: list[DividendEvent],
@@ -1102,102 +1331,115 @@ def _aggregate_by_year(
     reports: list[YearReport] = []
     for year in all_years:
         report = YearReport(year=year)
-
-        year_tax_events = sorted(tax_by_year.get(year, []), key=lambda e: e.date)
-
-        report.papiery_wart_events = [e for e in year_tax_events if e.kind == InstrumentKind.SECURITY]
-        report.pochodne_events = [e for e in year_tax_events if e.kind == InstrumentKind.DERIVATIVE]
-        report.pit36_inne_zrodla_events = [
-            e for e in year_tax_events if e.kind == InstrumentKind.OTHER_SOURCES
-        ]
-        report.pit36_inne_zrodla_income_pln = sum(
-            (e.income_pln for e in report.pit36_inne_zrodla_events), Decimal("0")
-        )
-        report.pit38_events = report.papiery_wart_events + report.pochodne_events
-
-        report.papiery_wart_income = sum((e.income_pln for e in report.papiery_wart_events), Decimal("0"))
-        report.papiery_wart_cost = sum((e.cost_pln for e in report.papiery_wart_events), Decimal("0"))
-        report.pochodne_income = sum((e.income_pln for e in report.pochodne_events), Decimal("0"))
-        report.pochodne_cost = sum((e.cost_pln for e in report.pochodne_events), Decimal("0"))
-
-        report.pit38_income = report.papiery_wart_income + report.pochodne_income
-        report.pit38_cost = report.papiery_wart_cost + report.pochodne_cost
-        report.pit38_profit_loss = report.pit38_income - report.pit38_cost
-        report.pit38_tax = pit38_tax_due(report.pit38_profit_loss)
-
-        year_div_events = div_by_year.get(year, [])
-        report.dividend_events = year_div_events
-
-        by_country: dict[str, list[DividendEvent]] = {}
-        for e in year_div_events:
-            by_country.setdefault(e.country or "??", []).append(e)
-
-        per_country: dict[str, CountryDividend] = {}
-        total_to_deduct = Decimal("0")
-        total_due = Decimal("0")
-
-        for country, events in by_country.items():
-            country_upo = upo_rate(country)
-            sorted_events = sorted(events, key=lambda x: x.date)
-
-            c_income = Decimal("0")
-            c_paid = Decimal("0")
-            c_due = Decimal("0")
-            c_cap = Decimal("0")
-            cap_per_event: dict[DividendEvent, Decimal] = {}
-            for e in sorted_events:
-                c_income += e.gross_amount_pln
-                c_paid += e.tax_withheld_pln
-                c_due += (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                cap_i = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                cap_per_event[e] = cap_i
-                c_cap += cap_i
-
-            below_upo = is_below_upo_threshold(country, events)
-            if below_upo:
-                c_to_deduct = min(c_paid, c_due)
-            else:
-                c_to_deduct = min(c_paid, c_cap)
-
-            # Spread the country's deduction over its dividends for the per-row table:
-            # each row first gets min(WHT, its cap); if that falls short of
-            # c_to_deduct (rows withheld at different rates), the rest goes, oldest
-            # first, to rows whose WHT exceeds their cap. Σ deduct_pln == c_to_deduct.
-            if below_upo:
-                for e in sorted_events:
-                    e.deduct_pln = e.tax_withheld_pln
-            else:
-                allocated = {e: min(e.tax_withheld_pln, cap_per_event[e]) for e in sorted_events}
-                residual = c_to_deduct - sum(allocated.values(), Decimal("0"))
-                for e in sorted_events:
-                    if residual <= 0:
-                        break
-                    give = min(e.tax_withheld_pln - allocated[e], residual)
-                    if give <= 0:
-                        continue
-                    allocated[e] += give
-                    residual -= give
-                for e in sorted_events:
-                    e.deduct_pln = allocated[e]
-
-            per_country[country] = CountryDividend(
-                country=country,
-                income_pln=c_income,
-                tax_paid_pln=c_paid,
-                tax_due_pln=c_due,
-                tax_to_deduct_pln=c_to_deduct,
-                events=events,
-            )
-            total_to_deduct += c_to_deduct
-            total_due += c_due
-
-        report.dividends_income_pln = sum((e.gross_amount_pln for e in year_div_events), Decimal("0"))
-        report.dividends_tax_paid_pln = sum((e.tax_withheld_pln for e in year_div_events), Decimal("0"))
-        report.dividends_tax_due_pln = max(Decimal("0"), total_due)
-        report.dividends_tax_to_deduct_pln = total_to_deduct
-        report.dividends_tax_to_pay_pln = max(Decimal("0"), report.dividends_tax_due_pln - total_to_deduct)
-        report.dividends_by_country = per_country
-
+        _add_pit38(report, sorted(tax_by_year.get(year, []), key=lambda e: e.date))
+        _add_dividends(report, div_by_year.get(year, []))
         reports.append(report)
 
     return reports
+
+
+def _add_pit38(report: YearReport, year_tax_events: list[TaxEvent]) -> None:
+    report.papiery_wart_events = [e for e in year_tax_events if e.kind == InstrumentKind.SECURITY]
+    report.pochodne_events = [e for e in year_tax_events if e.kind == InstrumentKind.DERIVATIVE]
+    report.pit36_inne_zrodla_events = [e for e in year_tax_events if e.kind == InstrumentKind.OTHER_SOURCES]
+    report.pit36_inne_zrodla_income_pln = sum(
+        (e.income_pln for e in report.pit36_inne_zrodla_events), Decimal("0")
+    )
+    report.pit38_events = report.papiery_wart_events + report.pochodne_events
+
+    report.papiery_wart_income = sum((e.income_pln for e in report.papiery_wart_events), Decimal("0"))
+    report.papiery_wart_cost = sum((e.cost_pln for e in report.papiery_wart_events), Decimal("0"))
+    report.pochodne_income = sum((e.income_pln for e in report.pochodne_events), Decimal("0"))
+    report.pochodne_cost = sum((e.cost_pln for e in report.pochodne_events), Decimal("0"))
+
+    report.pit38_income = report.papiery_wart_income + report.pochodne_income
+    report.pit38_cost = report.papiery_wart_cost + report.pochodne_cost
+    report.pit38_profit_loss = report.pit38_income - report.pit38_cost
+    report.pit38_tax = pit38_tax_due(report.pit38_profit_loss)
+
+
+def _add_dividends(report: YearReport, year_div_events: list[DividendEvent]) -> None:
+    report.dividend_events = year_div_events
+
+    by_country: dict[str, list[DividendEvent]] = {}
+    for e in year_div_events:
+        by_country.setdefault(e.country or "??", []).append(e)
+
+    per_country: dict[str, CountryDividend] = {}
+    total_to_deduct = Decimal("0")
+    total_due = Decimal("0")
+    for country, events in by_country.items():
+        per_country[country] = _country_dividend(country, events)
+        total_to_deduct += per_country[country].tax_to_deduct_pln
+        total_due += per_country[country].tax_due_pln
+
+    report.dividends_income_pln = sum((e.gross_amount_pln for e in year_div_events), Decimal("0"))
+    report.dividends_tax_paid_pln = sum((e.tax_withheld_pln for e in year_div_events), Decimal("0"))
+    report.dividends_tax_due_pln = max(Decimal("0"), total_due)
+    report.dividends_tax_to_deduct_pln = total_to_deduct
+    report.dividends_tax_to_pay_pln = max(Decimal("0"), report.dividends_tax_due_pln - total_to_deduct)
+    report.dividends_by_country = per_country
+
+
+def _country_dividend(country: str, events: list[DividendEvent]) -> CountryDividend:
+    country_upo = upo_rate(country)
+    sorted_events = sorted(events, key=lambda x: x.date)
+
+    c_income = Decimal("0")
+    c_paid = Decimal("0")
+    c_due = Decimal("0")
+    c_cap = Decimal("0")
+    cap_per_event: dict[DividendEvent, Decimal] = {}
+    for e in sorted_events:
+        c_income += e.gross_amount_pln
+        c_paid += e.tax_withheld_pln
+        c_due += (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cap_i = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cap_per_event[e] = cap_i
+        c_cap += cap_i
+
+    below_upo = is_below_upo_threshold(country, events)
+    if below_upo:
+        c_to_deduct = min(c_paid, c_due)
+    else:
+        c_to_deduct = min(c_paid, c_cap)
+    _allocate_deduction(sorted_events, cap_per_event, c_to_deduct, below_upo)
+
+    return CountryDividend(
+        country=country,
+        income_pln=c_income,
+        tax_paid_pln=c_paid,
+        tax_due_pln=c_due,
+        tax_to_deduct_pln=c_to_deduct,
+        events=events,
+    )
+
+
+def _allocate_deduction(
+    sorted_events: list[DividendEvent],
+    cap_per_event: dict[DividendEvent, Decimal],
+    c_to_deduct: Decimal,
+    below_upo: bool,
+) -> None:
+    """Spread the country's deduction over its dividends for the per-row table.
+
+    Below the treaty threshold a row deducts its whole withholding. Otherwise each row first gets min(WHT, its
+    cap); if that falls short of c_to_deduct (rows withheld at different rates), the rest goes, oldest first,
+    to rows whose WHT exceeds their cap. Σ deduct_pln == c_to_deduct.
+    """
+    if below_upo:
+        for e in sorted_events:
+            e.deduct_pln = e.tax_withheld_pln
+        return
+    allocated = {e: min(e.tax_withheld_pln, cap_per_event[e]) for e in sorted_events}
+    residual = c_to_deduct - sum(allocated.values(), Decimal("0"))
+    for e in sorted_events:
+        if residual <= 0:
+            break
+        give = min(e.tax_withheld_pln - allocated[e], residual)
+        if give <= 0:
+            continue
+        allocated[e] += give
+        residual -= give
+    for e in sorted_events:
+        e.deduct_pln = allocated[e]
