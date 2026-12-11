@@ -110,6 +110,16 @@ def _timestamp_date(t: Transaction) -> date:
     return datetime.fromtimestamp(t.timestamp / 1000, tz=_TZ_POLAND).date()
 
 
+def _require[T](t: Transaction, value: T | None, missing: str) -> T:
+    if value is None:
+        raise ValueError(
+            f"{t.operation_type} {t.sum} {t.asset} (uuid={t.uuid}) has {missing}. Check the row in the broker's "
+            f"statement: if it has the field, download the history again (pit-exante-download); if not, ask "
+            f"Exante to correct the row."
+        )
+    return value
+
+
 def _require_currency(t: Transaction) -> str:
     if t.currency is None:
         raise UnknownCurrencyError(t)
@@ -190,17 +200,16 @@ class _Orders:
         return self.commission.get(t.order_id, Decimal("0")) if t.order_id else Decimal("0")
 
 
-def _fx_commission_event(t: Transaction, orders: _Orders) -> TaxEvent | None:
+def _fx_commission_event(t: Transaction, symbol: str, orders: _Orders) -> TaxEvent | None:
     commission = orders.commission_of(t)
     if commission <= 0:
         return None
-    assert t.symbol_id is not None
     currency = _require_currency(t)
     tx_date = orders.trade_date(t)
     nbp_rate = get_rate(currency, tx_date)
     return TaxEvent(
         date=tx_date,
-        symbol=t.symbol_id,
+        symbol=symbol,
         account_id=t.account_id,
         event_type="fee",
         income_original=Decimal("0"),
@@ -209,20 +218,19 @@ def _fx_commission_event(t: Transaction, orders: _Orders) -> TaxEvent | None:
         cost_pln=to_pln(commission, nbp_rate),
         currency=currency,
         nbp_rate=nbp_rate,
-        details=f"FX exchange commission: {t.symbol_id}",
+        details=f"FX exchange commission: {symbol}",
     )
 
 
 def _handle_trade(
     t: Transaction,
+    symbol: str,
     kind: InstrumentKind,
     orders: _Orders,
     fifo: FifoEngine,
     tax_events: list[TaxEvent],
     stock_short_sales: list[ShortSale],
 ) -> None:
-    assert t.symbol_id is not None
-    assert t.transaction_price is not None
     currency = _require_currency(t)
     account = main_account(t.account_id)
     tx_date = orders.trade_date(t)
@@ -235,14 +243,14 @@ def _handle_trade(
     if kind == InstrumentKind.SECURITY and settlement:
         price = settlement / quantity
     else:
-        price = t.transaction_price
+        price = _require(t, t.transaction_price, "no transactionPrice")
 
     if t.sum > 0:
-        if fifo.has_short_position(account, t.symbol_id):
+        if fifo.has_short_position(account, symbol):
             tax_events.append(
                 fifo.buy_to_close(
                     account_id=account,
-                    symbol=t.symbol_id,
+                    symbol=symbol,
                     buy_date=tx_date,
                     quantity=quantity,
                     buy_price=price,
@@ -254,7 +262,7 @@ def _handle_trade(
         else:
             fifo.buy(
                 account_id=account,
-                symbol=t.symbol_id,
+                symbol=symbol,
                 buy_date=tx_date,
                 quantity=quantity,
                 price_per_unit=price,
@@ -264,11 +272,11 @@ def _handle_trade(
             )
         return
 
-    if fifo.has_long_position(account, t.symbol_id):
+    if fifo.has_long_position(account, symbol):
         tax_events.append(
             fifo.sell(
                 account_id=account,
-                symbol=t.symbol_id,
+                symbol=symbol,
                 sell_date=tx_date,
                 quantity=quantity,
                 sell_price=price,
@@ -281,7 +289,7 @@ def _handle_trade(
 
     fifo.sell_short(
         account_id=account,
-        symbol=t.symbol_id,
+        symbol=symbol,
         sell_date=tx_date,
         quantity=quantity,
         sell_price=price,
@@ -293,7 +301,7 @@ def _handle_trade(
         stock_short_sales.append(
             ShortSale(
                 date=tx_date,
-                symbol=t.symbol_id,
+                symbol=symbol,
                 account_id=account,
                 quantity=quantity,
                 price=price,
@@ -367,7 +375,7 @@ def _handle_corporate_action(
 
     The cash leg uses the NBP rate of its own payout date, as the tax service's statement does.
     """
-    assert t.symbol_id is not None
+    symbol = _require(t, t.symbol_id, "no symbolId")
 
     ca_txns = ca_events[t.uuid]
     for ct in ca_txns:
@@ -388,7 +396,7 @@ def _handle_corporate_action(
     if not (removal and addition):
         legs = ", ".join(f"{ct.asset} {ct.sum}" for ct in ca_txns)
         raise ValueError(
-            f"Corporate action on {t.symbol_id} ({_effective_date(t).isoformat()}) is not a reverse split "
+            f"Corporate action on {symbol} ({_effective_date(t).isoformat()}) is not a reverse split "
             f"with old and new shares: {legs}. A cash takeover, spin-off or merger needs its own rule."
         )
 
@@ -405,7 +413,7 @@ def _handle_corporate_action(
 
     events = fifo.apply_reverse_split(
         account_id=fifo_acct_removal,
-        symbol=removal.symbol_id,
+        symbol=symbol,
         reverse_date=removal_date,
         old_quantity=abs(removal.sum),
         new_quantity=addition.sum,
@@ -416,12 +424,20 @@ def _handle_corporate_action(
     tax_events.extend(events)
 
 
+_TAX_YEAR = re.compile(r"TY(\d{4})\b")
+_PAYMENT_DATE = re.compile(r"\bPD (\d{4})-\d{2}-\d{2}\b")
+
+
+def _stated_year(comment: str | None) -> int | None:
+    m = _TAX_YEAR.match(comment or "") or _PAYMENT_DATE.search(comment or "")
+    return int(m.group(1)) if m else None
+
+
 def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]) -> date:
     """Date a tax recalculation is reported under; one that corrects another tax year needs a recorded year (ADR-0013)."""
-    m = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or "")
-    if not m or int(m.group(1)) == tx_date.year:
+    corrected = _stated_year(t.comment)
+    if corrected is None or corrected == tx_date.year:
         return tx_date
-    corrected = int(m.group(1))
     chosen = tax_years.get(t.uuid)
     if chosen == tx_date.year:
         return tx_date
@@ -448,7 +464,7 @@ def _tax_correction(
         gross_amount_pln=Decimal("0"),
         tax_withheld=-t.sum,
         tax_withheld_pln=to_pln(-t.sum, nbp_rate),
-        currency=t.currency,
+        currency=_require_currency(t),
         nbp_rate=nbp_rate,
         comment=t.comment or "",
         country=country,
@@ -478,11 +494,11 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
     tax, or more than was withheld, stops (ADR-0014)."""
     by_year = {r.year: r for r in reports}
     returned: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
-    refunded: dict[tuple[int, ...], Decimal] = defaultdict(Decimal)
+    refunded: dict[tuple[DividendEvent, ...], Decimal] = defaultdict(Decimal)
     for refund in refunds:
         t = refund.row
         if refund.dividends:
-            key = tuple(id(d) for d in refund.dividends)
+            key = tuple(refund.dividends)
             refunded[key] += t.sum
             if refunded[key] > sum(d.tax_withheld for d in refund.dividends):
                 raise ValueError(
@@ -505,7 +521,7 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
                 symbol=refund.dividends[0].symbol,
                 account_id=t.account_id,
                 amount=t.sum,
-                currency=t.currency,
+                currency=_require_currency(t),
                 dividend_year=refund.year,
             )
         )
@@ -541,10 +557,8 @@ def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> ValueEr
 
 
 def _names_earlier_year(t: Transaction, tx_date: date) -> bool:
-    stated = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(
-        r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or ""
-    )
-    return bool(stated) and int(stated.group(1)) < tx_date.year
+    stated = _stated_year(t.comment)
+    return stated is not None and stated < tx_date.year
 
 
 def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
@@ -591,7 +605,7 @@ def _handle_tax_withheld(
         rate = parent_rate if t.sum > 0 or parent_is_refund else nbp_rate
         _book_tax_row(div, t, rate)
         tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
-        return
+        return None
 
     if (
         t.operation_type == "TAX"
@@ -604,7 +618,7 @@ def _handle_tax_withheld(
             unlinked_tax_entries.append(t)
         else:
             tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
-        return
+        return None
 
     unlinked = f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to no dividend"
     if t.parent_uuid:
@@ -621,7 +635,7 @@ def _handle_tax_withheld(
                 f"{_UNLINKED_TAX_ROW_NEXT_STEP}"
             )
         dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
-        return
+        return None
 
     if symbol not in dividend_txns_by_symbol:
         country = country_of(symbol, t.currency)
@@ -630,7 +644,7 @@ def _handle_tax_withheld(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
         dividend_events.append(_paper_tax_correction(t, symbol, country, nbp_rate, tax_years))
-        return
+        return None
 
     earlier = [
         (ts, ev)
@@ -639,14 +653,13 @@ def _handle_tax_withheld(
         and ev.gross_amount > 0
         and ts < t.timestamp
     ]
-    payment = re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment)
-    tax_year = re.match(r"TY(\d{4})\b", t.comment)
+    payment = _PAYMENT_DATE.search(t.comment)
     named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
-    stated = None if named else tax_year or payment
+    stated = None if named else _stated_year(t.comment)
     if named:
         named_year = max(named, key=lambda x: x[0])[1].date.year
     else:
-        named_year = int(stated.group(1)) if stated else tx_date.year
+        named_year = stated if stated is not None else tx_date.year
 
     if named_year >= tx_date.year:
         sign_amount = tax_amount if t.sum < 0 else -tax_amount
@@ -661,7 +674,7 @@ def _handle_tax_withheld(
         )
         if matched is not None:
             tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
-            return
+            return None
 
     if t.sum < 0:
         if named_year < tx_date.year:
@@ -676,11 +689,11 @@ def _handle_tax_withheld(
         div = matching_divs[0]
         div.tax_withheld += tax_amount
         div.tax_withheld_pln += tax_pln
-        return
+        return None
 
     # Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns.
     parent_div = None
-    if stated and named_year < tx_date.year:
+    if stated is not None and named_year < tx_date.year:
         of_year = [ev for _, ev in earlier if ev.date.year == named_year]
         if earlier:
             rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
@@ -711,11 +724,12 @@ def _handle_tax_withheld(
                 f"{_OVER_REFUND_NEXT_STEP}"
             )
         tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate, True)
-        return
+        return None
 
     dividend_events.append(
         _paper_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years)
     )
+    return None
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
@@ -813,10 +827,9 @@ def calculate(
     ca_events = _corporate_action_events(transactions)
 
     processed_uuids: set[str] = set()
-    current_year = _timestamp_date(transactions[0]).year if transactions else None
+    current_year = _timestamp_date(transactions[0]).year if transactions else 0
 
     for t in transactions:
-        assert current_year is not None
         while _timestamp_date(t).year > current_year:
             year_end[current_year] = fifo.snapshot()
             current_year += 1
@@ -830,14 +843,14 @@ def calculate(
             case TaxCategory.BUY | TaxCategory.SELL:
                 if not is_instrument_trade(t):
                     continue
-                assert t.symbol_id is not None
+                symbol = _require(t, t.symbol_id, "no symbolId")
                 if t.asset.endswith(".FX"):
-                    fx_event = _fx_commission_event(t, orders)
+                    fx_event = _fx_commission_event(t, symbol, orders)
                     if fx_event is not None:
                         tax_events.append(fx_event)
                     continue
-                kind = classify_kind(t.symbol_id, symbols, overrides)
-                _handle_trade(t, kind, orders, fifo, tax_events, stock_short_sales)
+                kind = classify_kind(symbol, symbols, overrides)
+                _handle_trade(t, symbol, kind, orders, fifo, tax_events, stock_short_sales)
 
             case TaxCategory.COMMISSION:
                 pass  # folded into its trade through _Orders.commission
@@ -885,20 +898,20 @@ def calculate(
                         tax_to_dividend_map[t.uuid] = (latest, later_year_refund.rate, True)
 
             case TaxCategory.SPLIT:
-                assert t.symbol_id is not None
-                assert t.comment is not None
+                symbol = _require(t, t.symbol_id, "no symbolId")
+                comment = _require(t, t.comment, "no comment, so its ratio is unknown")
                 tx_date = _effective_date(t)
                 fifo_acct = main_account(t.account_id)
 
-                key = (t.symbol_id, tx_date.isoformat())
+                key = (symbol, tx_date.isoformat())
                 split_txns = stock_splits.get(key, [t])
                 for st in split_txns:
                     processed_uuids.add(st.uuid)
 
-                new_for_old, old_shares = FifoEngine.parse_split_ratio(t.comment)
+                new_for_old, old_shares = FifoEngine.parse_split_ratio(comment)
                 fifo.apply_split(
                     account_id=fifo_acct,
-                    symbol=t.symbol_id,
+                    symbol=symbol,
                     new_for_old=new_for_old,
                     old_shares=old_shares,
                 )
@@ -961,7 +974,7 @@ def calculate(
             case _:
                 assert_never(category)
 
-    if current_year is not None:
+    if transactions:
         year_end[current_year] = fifo.snapshot()
 
     # A tax row can be booked a moment before its dividend; retry now that all dividends exist.
@@ -1080,8 +1093,8 @@ def _aggregate_by_year(
 ) -> list[YearReport]:
     tax_by_year: dict[int, list[TaxEvent]] = defaultdict(list)
     div_by_year: dict[int, list[DividendEvent]] = defaultdict(list)
-    for e in tax_events:
-        tax_by_year[e.date.year].append(e)
+    for ev in tax_events:
+        tax_by_year[ev.date.year].append(ev)
     for e in dividend_events:
         div_by_year[e.date.year].append(e)
 
@@ -1131,19 +1144,17 @@ def _aggregate_by_year(
             c_paid = Decimal("0")
             c_due = Decimal("0")
             c_cap = Decimal("0")
-            cap_per_event: dict[int, Decimal] = {}
+            cap_per_event: dict[DividendEvent, Decimal] = {}
             for e in sorted_events:
                 c_income += e.gross_amount_pln
                 c_paid += e.tax_withheld_pln
                 c_due += (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 cap_i = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                cap_per_event[id(e)] = cap_i
+                cap_per_event[e] = cap_i
                 c_cap += cap_i
 
             below_upo = is_below_upo_threshold(country, events)
             if below_upo:
-                # Capping it in PLN would only clip rounding and the NBP rate
-                # differences between a dividend and its later tax rows.
                 c_to_deduct = min(c_paid, c_due)
             else:
                 c_to_deduct = min(c_paid, c_cap)
@@ -1156,20 +1167,18 @@ def _aggregate_by_year(
                 for e in sorted_events:
                     e.deduct_pln = e.tax_withheld_pln
             else:
-                base_total = Decimal("0")
-                for e in sorted_events:
-                    e.deduct_pln = min(e.tax_withheld_pln, cap_per_event[id(e)])
-                    base_total += e.deduct_pln
-                residual = c_to_deduct - base_total
+                allocated = {e: min(e.tax_withheld_pln, cap_per_event[e]) for e in sorted_events}
+                residual = c_to_deduct - sum(allocated.values(), Decimal("0"))
                 for e in sorted_events:
                     if residual <= 0:
                         break
-                    headroom = e.tax_withheld_pln - e.deduct_pln
-                    if headroom <= 0:
+                    give = min(e.tax_withheld_pln - allocated[e], residual)
+                    if give <= 0:
                         continue
-                    give = min(headroom, residual)
-                    e.deduct_pln += give
+                    allocated[e] += give
                     residual -= give
+                for e in sorted_events:
+                    e.deduct_pln = allocated[e]
 
             per_country[country] = CountryDividend(
                 country=country,

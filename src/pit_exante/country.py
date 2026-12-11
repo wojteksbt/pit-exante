@@ -78,12 +78,7 @@ def upo_rate(country: str) -> Decimal:
 
 
 def is_below_upo_threshold(country: str, events: list[DividendEvent]) -> bool:
-    """Whether the country's whole withheld tax is deductible without the treaty cap in PLN (ADR-0015).
-
-    Every dividend must be withheld at most at the treaty rate plus UPO_RATE_TOLERANCE, or less than
-    a cent above it (the broker rounds small dividends up to the cent), and so must each currency's
-    total, which also takes in tax corrections booked without a dividend.
-    """
+    """Whether the country's whole withheld tax is deductible without the treaty cap in PLN (ADR-0015)."""
     rate = upo_rate(country)
     limit = rate + UPO_RATE_TOLERANCE
     gross: dict[str, Decimal] = {}

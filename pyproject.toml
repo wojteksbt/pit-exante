@@ -13,6 +13,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "mypy==2.4.1",
     "pytest>=8.0",
     "ruff==0.16.2",
 ]
@@ -27,6 +28,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.12"
 
 [tool.ruff]
 line-length = 110

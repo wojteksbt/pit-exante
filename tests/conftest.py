@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from pit_exante import nbp
+from pit_exante import calculator, nbp
 from pit_exante.calculator import calculate
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -29,3 +30,11 @@ def calculate_offline(transactions_path: Path, nbp_cache: Path):
 def example_run():
     """(reports, positions) for the synthetic export in examples/."""
     return calculate_offline(EXAMPLES / "transactions.json", EXAMPLES / "nbp_cache.json")
+
+
+@pytest.fixture
+def stable_nbp_rate(monkeypatch):
+    """get_rate fixed at 4.0 for every currency but PLN."""
+    monkeypatch.setattr(
+        calculator, "get_rate", lambda currency, d: Decimal("1") if currency == "PLN" else Decimal("4.0")
+    )

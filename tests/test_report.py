@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from pit_exante.models import YearReport
-from pit_exante.report import generate_csv, generate_year_report
+from pit_exante.report import _country_label, generate_csv, generate_year_report
 
 ROOT = Path(__file__).parent.parent
 
@@ -205,12 +205,9 @@ class TestPerRowDeductSumsToCountryAggregate:
 
     def test_all_countries_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
-        country_names = {"US": "USA (US)", "CA": "Kanada (CA)", "SE": "Szwecja (SE)"}
         for code, cd in r.dividends_by_country.items():
-            label = country_names.get(code, f"{code} ({code})")
-            rows = self._parse_country_table_deducts(text, label)
-            if not rows:
-                continue
+            rows = self._parse_country_table_deducts(text, _country_label(code))
+            assert rows, f"{code}: no dividend rows under its heading"
             per_row_sum = sum(rows, Decimal("0"))
             assert per_row_sum == cd.tax_to_deduct_pln, (
                 f"{code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
@@ -237,13 +234,10 @@ class TestPerRowDeductSumsAllYears:
         return deducts
 
     def test_per_row_sum_equals_aggregate_for_every_year(self, all_year_reports):
-        country_names = {"US": "USA (US)", "CA": "Kanada (CA)", "SE": "Szwecja (SE)"}
         for year, text, r in all_year_reports:
             for code, cd in r.dividends_by_country.items():
-                label = country_names.get(code, f"{code} ({code})")
-                rows = self._parse_country_table_deducts(text, label)
-                if not rows:
-                    continue
+                rows = self._parse_country_table_deducts(text, _country_label(code))
+                assert rows, f"Year {year} country {code}: no dividend rows under its heading"
                 per_row_sum = sum(rows, Decimal("0"))
                 assert per_row_sum == cd.tax_to_deduct_pln, (
                     f"Year {year} country {code}: per-row {per_row_sum} != aggregate {cd.tax_to_deduct_pln}"
@@ -957,7 +951,7 @@ class TestLossCarryforwardNote:
     """
 
     @staticmethod
-    def _make_report(year: int, profit_loss: Decimal) -> YearReport:  # noqa: F821
+    def _make_report(year: int, profit_loss: Decimal) -> YearReport:
         """The smallest YearReport that renders sections C and D: one event and the totals."""
         from datetime import date as _date
 
@@ -1448,3 +1442,17 @@ class TestDividendCountryNames:
 
         monkeypatch.delitem(country.COUNTRY_FULL_NAME, "IE")
         assert "Kraj: IE\n" in generate_year_report(self._irish_dividend_report())
+
+
+class TestSourceHygiene:
+    def test_source_spells_invisible_characters_as_escapes(self):
+        for path in sorted((ROOT / "src" / "pit_exante").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            assert not [c for c in "\u00a0\u202f\u2009\u200b" if c in text], path.name
+
+    def test_source_has_no_assert_statements(self):
+        import ast
+
+        for path in sorted((ROOT / "src" / "pit_exante").glob("*.py")):
+            asserts = [n.lineno for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Assert)]
+            assert not asserts, f"{path.name}:{asserts}: python -O drops assert; raise instead"

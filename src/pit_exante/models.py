@@ -162,7 +162,7 @@ class UndeductedTaxRefund:
     dividend_year: int
 
 
-@dataclass
+@dataclass(eq=False)
 class DividendEvent:
     date: date
     symbol: str

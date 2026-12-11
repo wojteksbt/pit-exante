@@ -35,8 +35,10 @@ dochód brutto w PLN jego dywidend.
 ## Considered alternatives
 
 - **Średnia w walucie (ADR-0011)** — zostawia przypadek opisany wyżej.
-- **Limit w PLN zawsze** — przycina grosze w latach, w których każda
-  dywidenda jest pobrana po stawce UPO; ADR-0011 odrzucił to z tego powodu.
+- **Limit w PLN zawsze** — także w latach, w których każda dywidenda jest
+  pobrana po stawce UPO, przycinałby odliczenie o zaokrąglenia i różnice
+  kursów NBP między dywidendą a jej późniejszymi wierszami podatku, czyli
+  o to, czego tolerancja ADR-0011 miała nie przycinać.
 - **Bez wyjątku dla zaokrąglenia do centa** — mała dywidenda (np. 0,13 USD
   z podatkiem 0,02 USD, czyli 15,4%) wyłączałaby pełne odliczenie dla
   całego kraju z powodu jednego centa.

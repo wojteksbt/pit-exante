@@ -28,7 +28,7 @@ def _fmt(amount: Decimal, width: int = 12) -> str:
     which cut at an ordinary space.
     """
     s = f"{amount:>{width},.2f}"
-    return s.replace(",", " ").replace(".", ",")
+    return s.replace(",", "\u00a0").replace(".", ",")
 
 
 def _fmt_orig(amount: Decimal, currency: str, width: int = 12) -> str:
@@ -491,7 +491,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         net = income - cost
         dochod_pitzg = max(net, Decimal("0"))
 
-        lines.append(f"▌ PIT/ZG #{pitzg_idx} — {country_name} ({country}) — WYMAGANY")
+        lines.append(f"▌ PIT/ZG #{pitzg_idx} — {_country_label(country)} — WYMAGANY")
         lines.append("   Powód: papiery wartościowe sprzedane w tym kraju")
         lines.append("          → art. 30b ust. 5a/5b ustawy o PIT")
         lines.append("")
@@ -519,11 +519,10 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
 
     only_dyw = dividend_countries - set(breakdown)
     for country in sorted(only_dyw):
-        country_name = _country_full_name(country)
         cd = report.dividends_by_country[country]
         c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
 
-        lines.append(f"▌ {country_name} ({country}) — PIT/ZG NIE WYMAGANY")
+        lines.append(f"▌ {_country_label(country)} — PIT/ZG NIE WYMAGANY")
         lines.append("   Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)")
         lines.append("          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a")
         lines.append("   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.")
@@ -788,7 +787,8 @@ def generate_year_report(
                 # deduct_pln allocated by calculator.py greedy-by-date. Σ over
                 # events == cd.tax_to_deduct_pln by construction — no branch
                 # logic here, no per-row recomputation.
-                assert e.deduct_pln is not None, "calculator did not allocate deduct_pln"
+                if e.deduct_pln is None:
+                    raise RuntimeError(f"calculator did not allocate deduct_pln to {e.symbol} on {e.date}")
                 deduct = e.deduct_pln
                 lines.append(
                     f"{e.date.isoformat():<12}{e.symbol:<16}"
@@ -938,25 +938,25 @@ def generate_csv(
                 ]
             )
 
-        for e in sorted(report.dividend_events, key=lambda x: x.date):
+        for d in sorted(report.dividend_events, key=lambda x: x.date):
             writer.writerow(
                 [
                     report.year,
-                    e.date.isoformat(),
+                    d.date.isoformat(),
                     "dividend",
-                    e.symbol,
-                    main_account(e.account_id),
-                    f"{e.gross_amount:.2f}",
-                    f"{e.tax_withheld:.2f}",
-                    e.currency,
-                    f"{e.nbp_rate:.4f}",
-                    f"{e.gross_amount_pln:.2f}",
-                    f"{e.tax_withheld_pln:.2f}",
-                    f"{(e.gross_amount_pln - e.tax_withheld_pln):.2f}",
+                    d.symbol,
+                    main_account(d.account_id),
+                    f"{d.gross_amount:.2f}",
+                    f"{d.tax_withheld:.2f}",
+                    d.currency,
+                    f"{d.nbp_rate:.4f}",
+                    f"{d.gross_amount_pln:.2f}",
+                    f"{d.tax_withheld_pln:.2f}",
+                    f"{(d.gross_amount_pln - d.tax_withheld_pln):.2f}",
                 ]
             )
 
-    Path(output_path).write_text(output.getvalue(), encoding="utf-8")
+    Path(output_path).write_text(output.getvalue(), encoding="utf-8", newline="")
 
 
 def write_reports(

@@ -34,7 +34,8 @@ alternatywę limitu 19%.
 - **Tolerance 0.1pp** — gdy efektywna stawka WHT, liczona w każdej walucie
   osobno, ≤ UPO + 0.1 percentage points, traktujemy jako "WHT pobrany na
   poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji kraj dostaje
-  limit: suma stawki UPO × dochód brutto w PLN jego dywidend.
+  limit: suma iloczynów stawki UPO i dochodu brutto w PLN jego dywidend,
+  każdy zaokrąglony do grosza.
 - **Kraj bez wpisu w `_COUNTRY_UPO_RATE` → `UnknownCountryError`** (ADR-0010).
   Kraj bez umowy dostaje wpis jawnie (stawka 19%), żeby brak wpisu nie
   oznaczał po cichu „brak umowy”.
@@ -64,7 +65,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
   generują false positive cap apply (tax_to_deduct PLN różny od WHT
   o 1-2 grosze).
 - **Tolerance 0.3pp (PitFx prawdopodobnie używa tego)** — Odrzucone:
-  po ceil do PLN różnica zerowa we wszystkich porównanych latach danych
+  po zaokrągleniu do pełnych złotych różnica zerowa we wszystkich porównanych latach danych
   autora, więc 0.1pp też jest correct dla bieżących danych. 0.1pp daje
   mniejszy margines błędu dla future cases.
 

@@ -62,7 +62,7 @@ z zerowym przychodem do kraju papieru (wiersz `US TAX` — do USA), w roku
 według ADR-0013.
 
 Jeden wyjątek od zatrzymania: **sprzedaż akcji bez otwartej pozycji**.
-Broker ją wykonuje (ADR-0009 opisuje taki przypadek), a podatek powstaje
+Broker ją wykonuje, a podatek powstaje
 dopiero przy odkupie, więc kalkulator otwiera pozycję krótką i liczy dalej,
 ale raport roku wymienia tę sprzedaż osobno i pokazuje krótkie pozycje
 otwarte na 31.12. Zatrzymanie uniemożliwiłoby rozliczenie roku, w którym
@@ -91,7 +91,6 @@ sprawdzenie danych Exante).
   kalkulator do czasu wpisu w `tax_years.json`. Z tym wpisem i z
   `symbol_overrides.json` żaden strażnik się nie uruchamia — pozostałe są
   na przyszłość.
-  Krótka sprzedaż akcji w tych danych występuje i teraz jest widoczna w raporcie.
 - Zasada: narzędzie dla jednej osoby, uruchamiane raz w roku — cichy błąd
   oznacza błędny PIT.
 

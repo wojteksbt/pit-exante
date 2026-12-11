@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import inspect
-import json
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from exports import exante_row, write_export
 from pit_exante import cli
 from pit_exante.classifier import UnknownOperationTypeError
 
@@ -61,36 +61,9 @@ def test_a_single_year_report_matches_the_full_run(tmp_path, monkeypatch, nbp_st
     ).read_text(encoding="utf-8")
 
 
-def _export(tmp_path: Path, rows: list[dict]) -> Path:
-    data = tmp_path / "data"
-    data.mkdir()
-    path = data / "transactions.json"
-    path.write_text(json.dumps(rows))
-    return path
-
-
-def _row(**fields) -> dict:
-    return {
-        "uuid": "u1",
-        "id": 1,
-        "timestamp": 1_736_942_400_000,
-        "valueDate": "2025-01-15",
-        "accountId": "ABC1234.001",
-        "symbolId": None,
-        "operationType": "TRADE",
-        "sum": "1",
-        "transactionPrice": None,
-        "asset": "USD",
-        "orderId": None,
-        "parentUuid": None,
-        "comment": None,
-        **fields,
-    }
-
-
 class TestStops:
     def test_a_stop_prints_its_message_without_a_traceback(self, tmp_path, capsys, nbp_state):
-        path = _export(tmp_path, [_row(operationType="MYSTERY")])
+        path = write_export(tmp_path, [exante_row(operationType="MYSTERY")])
         out = tmp_path / "out"
 
         with pytest.raises(SystemExit) as stop:
@@ -103,7 +76,7 @@ class TestStops:
         assert not out.exists()
 
     def test_the_command_shows_no_traceback(self, tmp_path):
-        path = _export(tmp_path, [_row(operationType="MYSTERY")])
+        path = write_export(tmp_path, [exante_row(operationType="MYSTERY")])
 
         done = subprocess.run(
             [
@@ -124,8 +97,8 @@ class TestStops:
         assert "Traceback" not in done.stderr
 
     def test_a_malformed_file_is_named(self, tmp_path, capsys, nbp_state):
-        path = _export(tmp_path, [_row(operationType="MYSTERY")])
-        (path.parent / "tax_years.json").write_text('{"u1": 2024,}')
+        path = write_export(tmp_path, [exante_row(operationType="MYSTERY")])
+        (path.parent / "tax_years.json").write_text('{"test-uuid": 2024,}')
 
         with pytest.raises(SystemExit):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out")])
@@ -133,7 +106,7 @@ class TestStops:
         assert f"{path.parent / 'tax_years.json'} is not valid JSON" in capsys.readouterr().err
 
     def test_a_malformed_row_is_named(self, tmp_path, capsys, nbp_state):
-        path = _export(tmp_path, [_row(), _row(uuid="u2", valueDate="2025-13-01")])
+        path = write_export(tmp_path, [exante_row(), exante_row(uuid="u2", valueDate="2025-13-01")])
 
         with pytest.raises(SystemExit):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out")])
@@ -141,13 +114,20 @@ class TestStops:
         assert f"Row 1 of {path} (uuid=u2) is not an Exante transaction" in capsys.readouterr().err
 
     def test_traceback_flag_raises_the_stop(self, tmp_path, nbp_state):
-        path = _export(tmp_path, [_row(operationType="MYSTERY")])
+        path = write_export(tmp_path, [exante_row(operationType="MYSTERY")])
 
         with pytest.raises(UnknownOperationTypeError):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out"), "--traceback"])
 
     def test_unknown_instrument_message_is_printed_as_written(self, tmp_path, capsys, nbp_state):
-        path = _export(tmp_path, [_row(symbolId="NOVA.NYSE", asset="NOVA.NYSE", transactionPrice="10")])
+        path = write_export(
+            tmp_path,
+            [
+                exante_row(
+                    operationType="TRADE", symbolId="NOVA.NYSE", asset="NOVA.NYSE", transactionPrice="10"
+                )
+            ],
+        )
 
         with pytest.raises(SystemExit):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out")])
@@ -159,7 +139,7 @@ class TestStops:
             raise TypeError("bug")
 
         monkeypatch.setattr(cli, "calculate", broken)
-        path = _export(tmp_path, [_row()])
+        path = write_export(tmp_path, [exante_row()])
 
         with pytest.raises(TypeError, match="bug"):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out")])

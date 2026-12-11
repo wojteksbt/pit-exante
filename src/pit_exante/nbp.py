@@ -131,11 +131,10 @@ def get_rate(currency: str, transaction_date: date) -> Decimal:
 
     _load_cache()
 
-    # Cache key = deterministic "transaction_date - 1 calendar day", independent
-    # of which actual date NBP published on. Subsequent runs hit immediately
-    # without re-walking the 404 chain. Legacy entries (keyed by previous
-    # _previous_business_day convention) are picked up via the step-key check
-    # below and back-filled into primary_key.
+    # A key CUR_D holds the rate in force on D, the last table published on or
+    # before D. A rate is stored under the day before the transaction, so a later
+    # run skips the walk back over days without a table, and a key met while
+    # walking back already answers for this date.
     primary_key = f"{cur}_{(transaction_date - timedelta(days=1)).isoformat()}"
     if primary_key in _cache:
         return Decimal(_cache[primary_key])
@@ -156,11 +155,11 @@ def get_rate(currency: str, transaction_date: date) -> Decimal:
                 _cache[primary_key] = str(rate)
                 _cache_dirty = True
                 return rate
-        rate = _fetch_from_api(cur, d)
-        if rate is not None:
-            _cache[primary_key] = str(rate)
+        fetched = _fetch_from_api(cur, d)
+        if fetched is not None:
+            _cache[primary_key] = str(fetched)
             _cache_dirty = True
-            return rate
+            return fetched
         d -= timedelta(days=1)
 
     raise RuntimeError(

@@ -3,10 +3,10 @@
 import json
 from datetime import UTC, date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
+from exports import exante_row, write_export
 from pit_exante import calculator
 from pit_exante.models import UnknownCurrencyError
 from pit_exante.report import generate_year_report
@@ -17,64 +17,17 @@ TS_2024_01_15 = 1705320000000  # 2024-01-15 12:00 UTC
 TS_2025_02_03 = 1738580400000  # 2025-02-03 11:00 UTC
 
 
-@pytest.fixture
-def stable_nbp_rate(monkeypatch):
-    """Make get_rate deterministic — return 4.0 for any non-PLN, 1.0 for PLN."""
-
-    def fake_get_rate(currency, transaction_date):
-        return Decimal("1") if currency == "PLN" else Decimal("4.0")
-
-    monkeypatch.setattr(calculator, "get_rate", fake_get_rate)
-
-
-def _txn(**overrides):
-    """Build an Exante-style transaction dict with sensible defaults."""
-    base = {
-        "uuid": "test-uuid",
-        "id": 1,
-        "timestamp": TS_2024_01_15,
-        "valueDate": "2024-01-15",
-        "accountId": "TEST0001.001",
-        "symbolId": None,
-        "operationType": "DIVIDEND",
-        "sum": "1.0",
-        "transactionPrice": None,
-        "asset": "USD",
-        "orderId": None,
-        "parentUuid": None,
-        "comment": None,
-    }
-    base.update(overrides)
-    return base
-
-
-def _write_run(
-    tmp_path: Path,
-    transactions: list[dict],
-    symbol_overrides: dict | None = None,
-    symbols: dict | None = None,
-) -> Path:
-    """Write transactions.json, and optionally symbol_overrides.json and symbols.json, into one data dir."""
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    txn_path = data_dir / "transactions.json"
-    txn_path.write_text(json.dumps(transactions))
-    if symbol_overrides is not None:
-        (data_dir / "symbol_overrides.json").write_text(json.dumps(symbol_overrides))
-    if symbols is not None:
-        (data_dir / "symbols.json").write_text(json.dumps(symbols))
-    return txn_path
-
-
 class TestOverRefund:
     def test_refund_of_a_later_year_above_its_dividends_tax_raises(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-20.0", parentUuid="div1"
             ),
-            _txn(uuid="div2", id=3, timestamp=TS_2024_01_15 + 3_600_000, symbolId="MSFT.NASDAQ", sum="100.0"),
-            _txn(
+            exante_row(
+                uuid="div2", id=3, timestamp=TS_2024_01_15 + 3_600_000, symbolId="MSFT.NASDAQ", sum="100.0"
+            ),
+            exante_row(
                 uuid="tax2",
                 id=4,
                 timestamp=TS_2024_01_15 + 3_600_000,
@@ -83,7 +36,7 @@ class TestOverRefund:
                 sum="-50.0",
                 parentUuid="div2",
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=5,
                 timestamp=TS_2025_02_03,
@@ -94,7 +47,7 @@ class TestOverRefund:
                 parentUuid="tax1",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK", "MSFT.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK", "MSFT.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Over-refund detected.*refund1"):
             calculator.calculate(path)
 
@@ -102,7 +55,7 @@ class TestOverRefund:
         # AAPL.NASDAQ dividend 100 USD with WHT 15. Then standalone US TAX refund
         # of 20 USD (positive sum, refund) — exceeds the 15 WHT → over-refund.
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -111,7 +64,7 @@ class TestOverRefund:
                 sum="100.0",
                 asset="AAPL.NASDAQ",
             ),
-            _txn(
+            exante_row(
                 uuid="tax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 1000,
@@ -124,7 +77,7 @@ class TestOverRefund:
             # Standalone US TAX refund (no parentUuid, comment with symbol).
             # Timestamp >2 min after dividend → _match_tax_by_timestamp fails →
             # falls into parent_div lookup → over-refund.
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2024_01_15 + 3 * 24 * 3600 * 1000,  # 3 days later
@@ -136,7 +89,7 @@ class TestOverRefund:
                 comment="2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(
             ValueError, match="Over-refund detected.*Compare the rows with the broker's statement"
         ):
@@ -162,10 +115,10 @@ class TestOverRefund:
     )
     def test_refund_of_a_dividend_exceeding_its_withholding_raises(self, tmp_path, stable_nbp_rate, refund):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
             ),
-            _txn(
+            exante_row(
                 uuid="tax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 1000,
@@ -175,9 +128,9 @@ class TestOverRefund:
                 asset="USD",
                 parentUuid="div1",
             ),
-            _txn(uuid="refund1", id=3, asset="USD", **refund),
+            exante_row(uuid="refund1", id=3, asset="USD", **refund),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Over-refund detected: .*AAPL.NASDAQ dividend of 2024-01-15"):
             calculator.calculate(path)
 
@@ -189,7 +142,7 @@ class TestPlnDividendUnknownCountry:
         # asset="PLN" makes parser._derive_currency return PLN; symbolId points to
         # an unknown exchange (.WSE not in _EXCHANGE_COUNTRY).
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -199,7 +152,7 @@ class TestPlnDividendUnknownCountry:
                 asset="PLN",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"MYSTERY.WSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"MYSTERY.WSE": "STOCK"})
         with pytest.raises(ValueError, match="Unknown country for PLN dividend"):
             calculator.calculate(path)
 
@@ -209,7 +162,7 @@ class TestUnknownCountry:
         from pit_exante.country import UnknownCountryError
 
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -219,7 +172,7 @@ class TestUnknownCountry:
                 asset="EUR",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
         with pytest.raises(UnknownCountryError, match="_EXCHANGE_COUNTRY"):
             calculator.calculate(path)
 
@@ -236,7 +189,7 @@ class TestUnknownCountry:
         ts_2023 = TS_2024_01_15 - 365 * 86_400_000
         ts_sell = TS_2024_01_15 + 86_400_000
         txns = [
-            _txn(
+            exante_row(
                 uuid="d23",
                 id=1,
                 timestamp=ts_2023,
@@ -246,7 +199,7 @@ class TestUnknownCountry:
                 sum="10",
                 asset="USD",
             ),
-            _txn(
+            exante_row(
                 uuid="b",
                 id=2,
                 operationType="TRADE",
@@ -256,7 +209,7 @@ class TestUnknownCountry:
                 transactionPrice="100",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="bc",
                 id=3,
                 operationType="TRADE",
@@ -265,7 +218,7 @@ class TestUnknownCountry:
                 asset="EUR",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="s",
                 id=4,
                 operationType="TRADE",
@@ -277,7 +230,7 @@ class TestUnknownCountry:
                 valueDate="2024-01-16",
                 orderId="o2",
             ),
-            _txn(
+            exante_row(
                 uuid="sc",
                 id=5,
                 operationType="TRADE",
@@ -289,7 +242,7 @@ class TestUnknownCountry:
                 orderId="o2",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK", "AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK", "AAPL.NASDAQ": "STOCK"})
         out = tmp_path / "out"
         out.mkdir()
         for name in ("pit_2023.txt", "pit_2024.txt", "pit_all.csv"):
@@ -310,7 +263,7 @@ class TestUnknownCountry:
         from pit_exante.country import UnknownCountryError
 
         txns = [
-            _txn(
+            exante_row(
                 uuid="t1",
                 id=1,
                 operationType="US TAX",
@@ -319,7 +272,7 @@ class TestUnknownCountry:
                 comment="10 shares ExD 2024-01-10 PD 2024-01-15 dividend SAP.XETRA 50.00 EUR",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SAP.XETRA": "STOCK"})
         with pytest.raises(UnknownCountryError, match="SAP.XETRA"):
             calculator.calculate(path)
 
@@ -328,7 +281,7 @@ class TestRefundCrossYear:
     def test_refund_in_later_year_raises(self, tmp_path, stable_nbp_rate):
         # Dividend in 2024, standalone US TAX refund in 2025 → cross-year.
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -338,7 +291,7 @@ class TestRefundCrossYear:
                 sum="100.0",
                 asset="AAPL.NASDAQ",
             ),
-            _txn(
+            exante_row(
                 uuid="tax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 1000,
@@ -350,7 +303,7 @@ class TestRefundCrossYear:
                 parentUuid="div1",
             ),
             # Smaller than the withheld tax, so only the cross-year guard can fire
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2025_02_03,
@@ -362,18 +315,18 @@ class TestRefundCrossYear:
                 comment="2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected"):
             calculator.calculate(path)
 
     @pytest.mark.parametrize("parent", ["div1", "tax1"])
     def test_refund_linked_by_parent_in_later_year_raises(self, tmp_path, stable_nbp_rate, parent):
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2025_02_03,
@@ -384,7 +337,7 @@ class TestRefundCrossYear:
                 parentUuid=parent,
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*art. 45 ust. 3a"):
             calculator.calculate(path)
 
@@ -393,11 +346,11 @@ class TestRefundCrossYear:
         self, tmp_path, stable_nbp_rate, parent
     ):
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 symbolId="AAPL.NASDAQ",
@@ -405,7 +358,7 @@ class TestRefundCrossYear:
                 sum="5.0",
                 parentUuid="div1",
             ),
-            _txn(
+            exante_row(
                 uuid="tax2",
                 id=4,
                 timestamp=TS_2025_02_03,
@@ -416,14 +369,14 @@ class TestRefundCrossYear:
                 parentUuid=parent,
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="tax2.*an earlier year"):
             calculator.calculate(path)
 
     @staticmethod
     def _dividend(uuid, id, ts, paid):
         return [
-            _txn(
+            exante_row(
                 uuid=uuid,
                 id=id,
                 timestamp=ts,
@@ -433,7 +386,7 @@ class TestRefundCrossYear:
                 sum="50.0",
                 comment=f"2 shares ExD {paid} PD {paid} dividend AAPL.NASDAQ 50.00 USD",
             ),
-            _txn(
+            exante_row(
                 uuid=f"{uuid}-tax",
                 id=id + 1,
                 timestamp=ts + 1000,
@@ -446,7 +399,9 @@ class TestRefundCrossYear:
         ]
 
     def _refund_by_comment(self, comment, ts=TS_2025_02_03):
-        return _txn(uuid="refund1", id=9, timestamp=ts, operationType="US TAX", sum="2.0", comment=comment)
+        return exante_row(
+            uuid="refund1", id=9, timestamp=ts, operationType="US TAX", sum="2.0", comment=comment
+        )
 
     @pytest.mark.parametrize(
         "comment",
@@ -463,7 +418,7 @@ class TestRefundCrossYear:
             *self._dividend("div2", 3, TS_2025_02_03 - 10 * DAY_MS, "2025-01-24"),
             self._refund_by_comment(comment),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*art. 45 ust. 3a"):
             calculator.calculate(path)
 
@@ -475,10 +430,10 @@ class TestRefundCrossYear:
             "comment": {"operationType": "US TAX", "comment": f"Tax recalculation for {paid}"},
         }[link]
         return [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", comment=paid
             ),
-            _txn(
+            exante_row(
                 uuid="tax1",
                 id=2,
                 symbolId="AAPL.NASDAQ",
@@ -487,7 +442,7 @@ class TestRefundCrossYear:
                 parentUuid="div1",
             ),
             *other,
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=9,
                 timestamp=TS_2025_02_03,
@@ -500,7 +455,7 @@ class TestRefundCrossYear:
     def _later_refund(self, tmp_path, withheld, refund, link="parent", other=()):
         txns = self._later_refund_rows(withheld, refund, link, other)
         overrides = {"AAPL.NASDAQ": "STOCK", "MSFT.NASDAQ": "STOCK"}
-        return calculator.calculate(_write_run(tmp_path, txns, symbol_overrides=overrides))
+        return calculator.calculate(write_export(tmp_path, txns, symbol_overrides=overrides))
 
     @pytest.mark.parametrize("link", ["parent", "comment"])
     def test_refund_of_tax_above_the_treaty_limit_changes_no_tax_and_is_listed(
@@ -535,7 +490,7 @@ class TestRefundCrossYear:
     def test_refund_of_an_excess_another_dividend_let_the_country_deduct_stops(
         self, tmp_path, stable_nbp_rate
     ):
-        untaxed = _txn(
+        untaxed = exante_row(
             uuid="div2", id=3, timestamp=TS_2024_01_15 + 3_600_000, symbolId="MSFT.NASDAQ", sum="100.0"
         )
         with pytest.raises(ValueError, match="art. 45 ust. 3a.*IPPB2/415-1047/08-6/MG"):
@@ -549,7 +504,7 @@ class TestRefundCrossYear:
                 "Tax recalculation for 2 shares ExD 2024-06-10 PD 2024-06-10 dividend AAPL.NASDAQ 50.00 USD"
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*dividends of 2024"):
             calculator.calculate(path)
 
@@ -560,7 +515,7 @@ class TestRefundCrossYear:
             *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
             self._refund_by_comment("TY2023 US TAX recalculation for AAPL.NASDAQ Income code:06"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         (path.parent / "tax_years.json").write_text(json.dumps({"refund1": 2025}))
         with pytest.raises(ValueError, match="Refund cross-year detected.*dividends of 2023"):
             calculator.calculate(path)
@@ -572,7 +527,7 @@ class TestRefundCrossYear:
                 "Tax recalculation for 2 shares ExD 2023-05-05 PD 2023-05-05 dividend AAPL.NASDAQ 50.00 USD"
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*dividends of 2023"):
             calculator.calculate(path)
 
@@ -580,7 +535,7 @@ class TestRefundCrossYear:
         txns = [
             *self._later_refund_rows(withheld="30.0", refund="15.0"),
             *self._dividend("div2", 20, TS_2025_02_03 + 10 * DAY_MS, "2025-02-13"),
-            _txn(
+            exante_row(
                 uuid="rollback1",
                 id=30,
                 timestamp=TS_2025_02_03 + 10 * DAY_MS + 5000,
@@ -591,7 +546,7 @@ class TestRefundCrossYear:
                 comment="Tax recalculation for 2 shares ExD 2025-02-13 PD 2025-02-13 dividend AAPL.NASDAQ 50.00 USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="rollback1.*an earlier year"):
             calculator.calculate(path)
 
@@ -605,7 +560,7 @@ class TestRefundCrossYear:
                 "TY2024 H2 US TAX recalculation for AAPL.NASDAQ Income code:06", ts=TS_2025_02_03 + 30_000
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         year = {r.year: r for r in reports}[2025]
         assert ([e.tax_withheld for e in year.dividend_events], len(year.undeducted_tax_refunds)) == (
@@ -617,7 +572,7 @@ class TestRefundCrossYear:
         txns = [
             *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
             *self._dividend("div2", 3, TS_2025_02_03, "2025-02-03"),
-            _txn(
+            exante_row(
                 uuid="tax9",
                 id=9,
                 timestamp=TS_2025_02_03 + 3_600_000,
@@ -627,14 +582,14 @@ class TestRefundCrossYear:
                 comment="TY2024 US TAX recalculation for AAPL.NASDAQ Income code:06",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="tax9.*AAPL.NASDAQ dividends of 2024, an earlier year"):
             calculator.calculate(path)
 
     def test_refund_of_a_tiny_amount_naming_a_year_without_dividends_raises(self, tmp_path, stable_nbp_rate):
         txns = [
             *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=9,
                 timestamp=TS_2025_02_03,
@@ -643,7 +598,7 @@ class TestRefundCrossYear:
                 comment="Tax recalculation for 2 shares ExD 2023-05-05 PD 2023-05-05 dividend AAPL.NASDAQ 50.00 USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*no AAPL.NASDAQ dividends of 2023"):
             calculator.calculate(path)
 
@@ -653,7 +608,7 @@ class TestRefundCrossYear:
         txns = [
             *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
             *self._dividend("div2", 3, TS_2025_02_03, "2025-02-03"),
-            _txn(
+            exante_row(
                 uuid="tax9",
                 id=9,
                 timestamp=TS_2025_02_03 + 30_000,
@@ -663,7 +618,7 @@ class TestRefundCrossYear:
                 comment="TY2024 US TAX recalculation for AAPL.NASDAQ Income code:06",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="tax9.*AAPL.NASDAQ dividends of 2024, an earlier year"):
             calculator.calculate(path)
 
@@ -673,7 +628,7 @@ class TestRefundCrossYear:
         txns = [
             *self._later_refund_rows(withheld="30.0", refund="1.0")[:2],
             *self._dividend("div2", 20, TS_2025_02_03, "2025-02-03"),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=30,
                 timestamp=TS_2025_02_03 + 30_000,
@@ -684,7 +639,7 @@ class TestRefundCrossYear:
                 comment="TY2024 H2 US TAX recalculation for AAPL.NASDAQ Income code:06",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         year = {r.year: r for r in reports}[2025]
         assert ([e.tax_withheld for e in year.dividend_events], len(year.undeducted_tax_refunds)) == (
@@ -694,10 +649,10 @@ class TestRefundCrossYear:
 
     def test_refund_naming_a_tax_year_goes_to_that_years_dividends(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div0", id=1, timestamp=TS_2024_01_15 - 365 * DAY_MS, symbolId="AAPL.NASDAQ", sum="100.0"
             ),
-            _txn(
+            exante_row(
                 uuid="tax0",
                 id=2,
                 timestamp=TS_2024_01_15 - 365 * DAY_MS,
@@ -709,7 +664,7 @@ class TestRefundCrossYear:
             *self._dividend("div1", 3, TS_2024_01_15, "2024-01-15"),
             self._refund_by_comment("TY2023 US TAX recalculation for AAPL.NASDAQ Income code:06"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [refund] = {r.year: r for r in reports}[2025].undeducted_tax_refunds
         assert (refund.symbol, refund.dividend_year) == ("AAPL.NASDAQ", 2023)
@@ -722,7 +677,7 @@ class TestRefundCrossYear:
                 "Tax recalculation for 2 shares ExD 2025-01-10 PD 2025-01-10 dividend AAPL.NASDAQ 50.00 USD"
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         assert [div.tax_withheld for div in reports[0].dividend_events] == [Decimal("5.5"), Decimal("7.5")]
 
@@ -733,7 +688,7 @@ class TestCfdDividendRaises:
         # No anomaly at parsing stage — the fail-fast happens in post-loop
         # kind classification.
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -743,7 +698,7 @@ class TestCfdDividendRaises:
                 asset="USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"FAKE.CFD": "CFD"})
+        path = write_export(tmp_path, txns, symbol_overrides={"FAKE.CFD": "CFD"})
         with pytest.raises(ValueError, match="CFD/derivative dividend not supported"):
             calculator.calculate(path)
 
@@ -753,7 +708,7 @@ class TestUnknownInstrumentRaises:
         # Dividend on a symbol with no metadata and no overrides → fail-fast
         # in the post-loop classification.
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -764,7 +719,7 @@ class TestUnknownInstrumentRaises:
             ),
         ]
         # No symbol_overrides written → empty dict
-        path = _write_run(tmp_path, txns, symbol_overrides={})
+        path = write_export(tmp_path, txns, symbol_overrides={})
         with pytest.raises(ValueError, match=r"Unknown instrument .*\(Symbol 'UNKNOWN.SYM' not in metadata"):
             calculator.calculate(path)
 
@@ -780,7 +735,7 @@ class TestUnknownSymbolTypeRaises:
         from pit_exante.models import UnknownTypeError
 
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -791,7 +746,7 @@ class TestUnknownSymbolTypeRaises:
             ),
         ]
         # Override declares WARRANT type — not in EXANTE_TYPE_TO_KIND.
-        path = _write_run(tmp_path, txns, symbol_overrides={"WAR.NYSE": "WARRANT"})
+        path = write_export(tmp_path, txns, symbol_overrides={"WAR.NYSE": "WARRANT"})
         with pytest.raises((UnknownTypeError, ValueError)):
             calculator.calculate(path)
 
@@ -892,7 +847,7 @@ class TestReverseSplitOrchestration:
     def test_reverse_split_with_fractional_cash(self, tmp_path, stable_nbp_rate):
         # 1-for-2 reverse split: 101 shares → 50 shares, and 0.5 share paid in cash.
         txns = [
-            _txn(
+            exante_row(
                 uuid="buy1",
                 id=1,
                 timestamp=TS_2024_01_15,
@@ -904,7 +859,7 @@ class TestReverseSplitOrchestration:
                 asset="SPLIT.NYSE",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="buy1c",
                 id=2,
                 timestamp=TS_2024_01_15,
@@ -916,7 +871,7 @@ class TestReverseSplitOrchestration:
                 asset="USD",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="ca-remove",
                 id=3,
                 timestamp=TS_2024_01_15 + 100 * 24 * 3600 * 1000,
@@ -928,7 +883,7 @@ class TestReverseSplitOrchestration:
                 parentUuid="ca-parent",
             ),
             # The addition leg is recognised by its transactionPrice.
-            _txn(
+            exante_row(
                 uuid="ca-add",
                 id=4,
                 timestamp=TS_2024_01_15 + 100 * 24 * 3600 * 1000,
@@ -940,7 +895,7 @@ class TestReverseSplitOrchestration:
                 asset="SPLIT.NYSE",
                 parentUuid="ca-parent",
             ),
-            _txn(
+            exante_row(
                 uuid="ca-cash",
                 id=5,
                 timestamp=TS_2024_01_15 + 100 * 24 * 3600 * 1000,
@@ -952,7 +907,7 @@ class TestReverseSplitOrchestration:
                 parentUuid="ca-parent",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
         reports, positions = calculator.calculate(path)
         r2024 = next(r for r in reports if r.year == 2024)
         [fractional] = [e for e in r2024.pit38_events if e.event_type == "fractional_cash"]
@@ -967,7 +922,7 @@ class TestReverseSplitOrchestration:
     def test_cash_leg_of_a_ticker_that_starts_like_its_currency_is_cash(self, tmp_path, stable_nbp_rate):
         day = TS_2024_01_15 + 100 * 24 * 3600 * 1000
         txns = [
-            _txn(
+            exante_row(
                 uuid="b",
                 id=1,
                 symbolId="U.NYSE",
@@ -977,7 +932,7 @@ class TestReverseSplitOrchestration:
                 asset="U.NYSE",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="bc",
                 id=2,
                 symbolId="U.NYSE",
@@ -986,7 +941,7 @@ class TestReverseSplitOrchestration:
                 asset="USD",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="out",
                 id=3,
                 timestamp=day,
@@ -996,7 +951,7 @@ class TestReverseSplitOrchestration:
                 sum="-101.0",
                 asset="U.NYSE",
             ),
-            _txn(
+            exante_row(
                 uuid="in",
                 id=4,
                 timestamp=day,
@@ -1007,7 +962,7 @@ class TestReverseSplitOrchestration:
                 asset="U.NYSE",
                 transactionPrice="20.00",
             ),
-            _txn(
+            exante_row(
                 uuid="cash",
                 id=5,
                 timestamp=day,
@@ -1018,7 +973,7 @@ class TestReverseSplitOrchestration:
                 asset="USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"U.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"U.NYSE": "STOCK"})
         reports, positions = calculator.calculate(path)
         [fractional] = [e for r in reports for e in r.pit38_events if e.event_type == "fractional_cash"]
         assert fractional.income_pln == Decimal("44.00")
@@ -1028,7 +983,7 @@ class TestReverseSplitOrchestration:
 class TestRowsTheCalculatorCannotPlaceStop:
     def _bought(self, symbol):
         return [
-            _txn(
+            exante_row(
                 uuid="b1",
                 id=1,
                 symbolId=symbol,
@@ -1038,7 +993,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
                 asset=symbol,
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="b1c",
                 id=2,
                 symbolId=symbol,
@@ -1050,7 +1005,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
         ]
 
     def _corporate_action(self, uuid, id, symbol, asset, amount, price=None):
-        return _txn(
+        return exante_row(
             uuid=uuid,
             id=id,
             timestamp=TS_2025_02_03,
@@ -1063,12 +1018,51 @@ class TestRowsTheCalculatorCannotPlaceStop:
             parentUuid="ca",
         )
 
+    @pytest.mark.parametrize(
+        ("fields", "missing"),
+        [
+            ({"comment": None}, "no comment"),
+            ({"symbolId": None, "comment": "Stock split 2 for 1"}, "no symbolId"),
+        ],
+    )
+    def test_stock_split_without_its_symbol_or_ratio_stops(self, tmp_path, stable_nbp_rate, fields, missing):
+        split = exante_row(
+            uuid="split1",
+            id=3,
+            timestamp=TS_2025_02_03,
+            valueDate="2025-02-03",
+            symbolId="SPLIT.NYSE",
+            operationType="STOCK SPLIT",
+            sum="10.0",
+            asset="SPLIT.NYSE",
+            comment="Stock split 2 for 1",
+        )
+        split.update(fields)
+        path = write_export(
+            tmp_path, self._bought("SPLIT.NYSE") + [split], symbol_overrides={"SPLIT.NYSE": "STOCK"}
+        )
+        with pytest.raises(ValueError, match=f"STOCK SPLIT .*split1.* has {missing}.*broker's statement"):
+            calculator.calculate(path)
+
+    def test_corporate_action_without_a_symbol_stops(self, tmp_path, stable_nbp_rate):
+        txns = self._bought("REV.NYSE") + [self._corporate_action("ca-x", 3, None, "REV.NYSE", "-10.0")]
+        path = write_export(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="CORPORATE ACTION .*ca-x.* has no symbolId.*broker's statement"):
+            calculator.calculate(path)
+
+    def test_priced_trade_without_a_symbol_stops(self, tmp_path, stable_nbp_rate):
+        txns = self._bought("REV.NYSE")
+        txns[0]["symbolId"] = None
+        path = write_export(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
+        with pytest.raises(ValueError, match="TRADE .*b1.* has no symbolId.*broker's statement"):
+            calculator.calculate(path)
+
     def test_cash_takeover_without_new_shares_stops(self, tmp_path, stable_nbp_rate):
         txns = self._bought("TAKE.NYSE") + [
             self._corporate_action("ca-out", 3, "TAKE.NYSE", "TAKE.NYSE", "-10.0"),
             self._corporate_action("ca-cash", 4, "TAKE.NYSE", "USD", "250.0"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"TAKE.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"TAKE.NYSE": "STOCK"})
         with pytest.raises(ValueError, match="TAKE.NYSE .* is not a reverse split"):
             calculator.calculate(path)
 
@@ -1076,7 +1070,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
         txns = self._bought("SPIN.NYSE") + [
             self._corporate_action("ca-in", 3, "SPIN.NYSE", "SPIN.NYSE", "3.0", price="5.00"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SPIN.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SPIN.NYSE": "STOCK"})
         with pytest.raises(ValueError, match="is not a reverse split"):
             calculator.calculate(path)
 
@@ -1094,7 +1088,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
             self._corporate_action("ca-out", 3, "REV.NYSE", "REV.NYSE", removed),
             self._corporate_action("ca-in", 4, "REV.NYSE", "REV.NYSE", "2.0", price="40.00"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
         with pytest.raises(
             ValueError, match=f"REV.NYSE .*{message}.*Check REV.NYSE in the broker's statement"
         ):
@@ -1102,9 +1096,11 @@ class TestRowsTheCalculatorCannotPlaceStop:
 
     def test_tax_row_with_unknown_parent_and_no_comment_stops(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend")
+            exante_row(
+                uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend"
+            )
         ]
-        path = _write_run(tmp_path, txns)
+        path = write_export(tmp_path, txns)
         with pytest.raises(
             ValueError,
             match="tax1.*links to no dividend \\(its parent no-such-dividend is no dividend.*take the row out",
@@ -1113,10 +1109,10 @@ class TestRowsTheCalculatorCannotPlaceStop:
 
     def test_additional_us_withholding_without_a_dividend_that_day_stops(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
             ),
-            _txn(
+            exante_row(
                 uuid="ustax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 10 * 24 * 3600 * 1000,
@@ -1127,7 +1123,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
                 comment="2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(
             ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend.*take the row out"
         ):
@@ -1135,10 +1131,10 @@ class TestRowsTheCalculatorCannotPlaceStop:
 
     def test_tax_row_of_a_paper_with_no_dividend_within_a_minute_stops(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
             ),
-            _txn(
+            exante_row(
                 uuid="tax3",
                 id=2,
                 timestamp=TS_2024_01_15 + 24 * 3600 * 1000,
@@ -1149,7 +1145,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
                 asset="USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="tax3.*matches no dividend of AAPL.NASDAQ.*take the row out"):
             calculator.calculate(path)
 
@@ -1159,8 +1155,8 @@ class TestRowsTheCalculatorCannotPlaceStop:
             return Decimal("4.0")
 
         monkeypatch.setattr(calculator, "get_rate", rate_needing_a_currency)
-        txns = [_txn(uuid="tax2", operationType="TAX", sum="-1.0", symbolId="ODD.XYZ", asset="ODD.XYZ")]
-        path = _write_run(tmp_path, txns)
+        txns = [exante_row(uuid="tax2", operationType="TAX", sum="-1.0", symbolId="ODD.XYZ", asset="ODD.XYZ")]
+        path = write_export(tmp_path, txns)
         with pytest.raises(UnknownCurrencyError, match="ODD.XYZ"):
             calculator.calculate(path)
 
@@ -1168,10 +1164,10 @@ class TestRowsTheCalculatorCannotPlaceStop:
 class TestTaxRowMatchedToADividendByTime:
     def test_a_refund_lowers_the_tax_withheld(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
             ),
-            _txn(
+            exante_row(
                 uuid="tax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 1000,
@@ -1181,7 +1177,7 @@ class TestTaxRowMatchedToADividendByTime:
                 asset="USD",
                 parentUuid="div1",
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2024_01_15 + 2000,
@@ -1191,7 +1187,7 @@ class TestTaxRowMatchedToADividendByTime:
                 asset="USD",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
@@ -1206,11 +1202,11 @@ class TestRefundRate:
             lambda currency, d: Decimal("4.0") if d == date(2024, 1, 15) else Decimal("4.5"),
         )
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2024_03_07,
@@ -1221,7 +1217,7 @@ class TestRefundRate:
                 parentUuid=parent,
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
@@ -1234,14 +1230,16 @@ class TestRefundRate:
         )
         later = {"timestamp": TS_2024_03_07, "valueDate": "2024-03-07", "symbolId": "AAPL.NASDAQ"}
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(uuid="refund1", id=3, operationType="TAX", sum="5.0", parentUuid="div1", **later),
-            _txn(uuid="rollback1", id=4, operationType="TAX", sum="-5.0", parentUuid="refund1", **later),
+            exante_row(uuid="refund1", id=3, operationType="TAX", sum="5.0", parentUuid="div1", **later),
+            exante_row(
+                uuid="rollback1", id=4, operationType="TAX", sum="-5.0", parentUuid="refund1", **later
+            ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("15.0"), Decimal("60.00"))
@@ -1253,11 +1251,11 @@ class TestRefundRate:
             lambda currency, d: Decimal("4.0") if d == date(2024, 1, 15) else Decimal("4.5"),
         )
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(
+            exante_row(
                 uuid="tax2",
                 id=3,
                 timestamp=TS_2024_03_07,
@@ -1267,7 +1265,7 @@ class TestRefundRate:
                 sum="-3.0",
                 parentUuid="div1",
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=4,
                 timestamp=TS_2024_03_07 + 10 * DAY_MS,
@@ -1277,7 +1275,7 @@ class TestRefundRate:
                 comment="TY2024 US TAX recalculation for AAPL.NASDAQ Income code:06",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("16.0"), Decimal("65.50"))
@@ -1289,8 +1287,8 @@ class TestRefundRate:
             lambda currency, d: Decimal("4.0") if d == date(2024, 1, 15) else Decimal("4.5"),
         )
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1",
                 id=2,
                 timestamp=TS_2024_01_15 + 1000,
@@ -1298,7 +1296,7 @@ class TestRefundRate:
                 operationType="TAX",
                 sum="-15.0",
             ),
-            _txn(
+            exante_row(
                 uuid="refund1",
                 id=3,
                 timestamp=TS_2024_03_07,
@@ -1309,7 +1307,7 @@ class TestRefundRate:
                 parentUuid="tax1",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
@@ -1322,14 +1320,16 @@ class TestRefundRate:
         )
         later = {"timestamp": TS_2024_03_07, "valueDate": "2024-03-07", "symbolId": "AAPL.NASDAQ"}
         txns = [
-            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
-            _txn(
+            exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            exante_row(
                 uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
             ),
-            _txn(uuid="refund1", id=3, operationType="TAX", sum="5.0", parentUuid="tax1", **later),
-            _txn(uuid="rollback1", id=4, operationType="TAX", sum="-5.0", parentUuid="refund1", **later),
+            exante_row(uuid="refund1", id=3, operationType="TAX", sum="5.0", parentUuid="tax1", **later),
+            exante_row(
+                uuid="rollback1", id=4, operationType="TAX", sum="-5.0", parentUuid="refund1", **later
+            ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("15.0"), Decimal("60.00"))
@@ -1340,7 +1340,7 @@ class TestTaxCorrectionWithoutADividend:
         self, tmp_path, stable_nbp_rate
     ):
         txns = [
-            _txn(
+            exante_row(
                 uuid="refund1",
                 timestamp=TS_2025_02_03,
                 operationType="US TAX",
@@ -1348,7 +1348,7 @@ class TestTaxCorrectionWithoutADividend:
                 comment="Tax recalculation for 2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 50.00 USD",
             )
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="refund1.*corrects tax year 2024"):
             calculator.calculate(path)
 
@@ -1356,7 +1356,7 @@ class TestTaxCorrectionWithoutADividend:
         self, tmp_path, stable_nbp_rate
     ):
         txns = [
-            _txn(
+            exante_row(
                 uuid="tax-ca",
                 operationType="TAX",
                 sum="-3.0",
@@ -1364,7 +1364,7 @@ class TestTaxCorrectionWithoutADividend:
                 comment="10 shares ExD 2024-01-10 PD 2024-01-15 dividend MAPLE.TMX 5.00 CAD",
             )
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
         reports, _ = calculator.calculate(path)
         assert [(e.symbol, e.country) for e in reports[0].dividend_events] == [("MAPLE.TMX", "CA")]
 
@@ -1372,10 +1372,10 @@ class TestTaxCorrectionWithoutADividend:
         self, tmp_path, stable_nbp_rate
     ):
         txns = [
-            _txn(
+            exante_row(
                 uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
             ),
-            _txn(
+            exante_row(
                 uuid="refund-ty",
                 id=2,
                 timestamp=TS_2024_03_07,
@@ -1387,14 +1387,16 @@ class TestTaxCorrectionWithoutADividend:
                 comment="TY2023 US TAX recalculation for AAPL.NASDAQ",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="refund-ty.*corrects tax year 2023"):
             calculator.calculate(path)
 
     def test_us_tax_refund_goes_to_the_us_whichever_path_books_it(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(uuid="div1", id=1, symbolId="MAPLE.TMX", operationType="DIVIDEND", sum="10.0", asset="CAD"),
-            _txn(
+            exante_row(
+                uuid="div1", id=1, symbolId="MAPLE.TMX", operationType="DIVIDEND", sum="10.0", asset="CAD"
+            ),
+            exante_row(
                 uuid="refund-us",
                 id=2,
                 timestamp=TS_2024_03_07,
@@ -1406,14 +1408,14 @@ class TestTaxCorrectionWithoutADividend:
                 comment="TY2024 US TAX recalculation for MAPLE.TMX",
             ),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
         reports, _ = calculator.calculate(path)
         refunds = [(e.symbol, e.country) for r in reports for e in r.dividend_events if e.gross_amount == 0]
         assert refunds == [("US_TAX_RECALC", "US")]
 
     def test_correction_naming_no_paper_stops_unless_it_is_us_tax(self, tmp_path, stable_nbp_rate):
         txns = [
-            _txn(
+            exante_row(
                 uuid="tax-x",
                 operationType="TAX",
                 sum="-3.0",
@@ -1421,7 +1423,7 @@ class TestTaxCorrectionWithoutADividend:
                 comment="Withholding tax adjustment",
             )
         ]
-        path = _write_run(tmp_path, txns)
+        path = write_export(tmp_path, txns)
         with pytest.raises(ValueError, match="tax-x.*names no paper.*take the row out"):
             calculator.calculate(path)
 
@@ -1430,7 +1432,7 @@ DAY_MS = 24 * 3600 * 1000
 
 
 def _ca(uuid, id, ts, value_date, asset, amount, price=None):
-    return _txn(
+    return exante_row(
         uuid=uuid,
         id=id,
         timestamp=ts,
@@ -1446,7 +1448,7 @@ def _ca(uuid, id, ts, value_date, asset, amount, price=None):
 class TestCorporateActionPairing:
     def _bought(self, shares):
         return [
-            _txn(
+            exante_row(
                 uuid="b",
                 id=1,
                 symbolId="SPLIT.NYSE",
@@ -1456,7 +1458,7 @@ class TestCorporateActionPairing:
                 asset="SPLIT.NYSE",
                 orderId="o1",
             ),
-            _txn(
+            exante_row(
                 uuid="bc",
                 id=2,
                 symbolId="SPLIT.NYSE",
@@ -1478,7 +1480,7 @@ class TestCorporateActionPairing:
             _ca("r2-in", 7, second, "2025-02-13", "SPLIT.NYSE", "16.0", price="60.00"),
             _ca("r2-cash", 8, second + DAY_MS, "2025-02-14", "USD", "13.0"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
         reports, positions = calculator.calculate(path)
 
         cash_by_year = {
@@ -1498,7 +1500,7 @@ class TestCorporateActionPairing:
             _ca("b-in", 6, start + 2 * DAY_MS, "2024-04-26", "SPLIT.NYSE", "25.0", price="40.00"),
             _ca("cash", 7, start + 3 * DAY_MS, "2024-04-27", "USD", "11.0"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
         with pytest.raises(ValueError, match="cannot be paired.*_corporate_action_events"):
             calculator.calculate(path)
 
@@ -1509,7 +1511,7 @@ class TestCorporateActionPairing:
             _ca("y-out", 4, day, "2024-04-24", "SPLIT.NYSE", "-50.0"),
             _ca("x-in", 5, day, "2024-04-24", "SPLIT.NYSE", "50.0", price="20.00"),
         ]
-        path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+        path = write_export(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
         with pytest.raises(ValueError, match="more than one removal.*_corporate_action_events"):
             calculator.calculate(path)
 
@@ -1520,7 +1522,7 @@ TS_2024_03_07 = 1709812800000  # 2024-03-07 12:00 UTC
 class TestRecalculationOfAnotherTaxYear:
     def _run(self, tmp_path, comment="TY2023 US TAX recalculation", tax_years=None):
         txns = [
-            _txn(
+            exante_row(
                 uuid="recalc",
                 timestamp=TS_2024_03_07,
                 valueDate="2024-03-07",
@@ -1530,7 +1532,7 @@ class TestRecalculationOfAnotherTaxYear:
                 comment=comment,
             )
         ]
-        path = _write_run(tmp_path, txns)
+        path = write_export(tmp_path, txns)
         if tax_years is not None:
             (path.parent / "tax_years.json").write_text(json.dumps(tax_years))
         reports, _ = calculator.calculate(path)
