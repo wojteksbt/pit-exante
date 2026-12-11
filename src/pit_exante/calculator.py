@@ -411,7 +411,7 @@ def _handle_corporate_action(
 
 def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]) -> date:
     """Date a tax recalculation is reported under; one that corrects another tax year needs a recorded year (ADR-0013)."""
-    m = re.match(r"TY(\d{4})\b", t.comment or "")
+    m = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or "")
     if not m or int(m.group(1)) == tx_date.year:
         return tx_date
     corrected = int(m.group(1))
@@ -483,7 +483,9 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
                     f"{refund.received.isoformat()}, with the earlier refunds of the same tax, exceeds the tax "
                     f"withheld on {refund.what}. Possible Exante data error — investigate."
                 )
-        country = refund.dividends[0].country if refund.dividends else "??"
+        if not refund.dividends:
+            raise _deducted_tax_refunded(refund)
+        country = refund.dividends[0].country
         report = by_year.get(refund.year)
         paid = report.dividends_by_country.get(country) if report else None
         undeducted = paid.tax_paid_pln - paid.tax_to_deduct_pln if paid else Decimal("0")
@@ -504,10 +506,15 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
 
 def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
     t, received = refund.row, refund.received
+    cover = (
+        f"the tax withheld above the treaty limit and not deducted in {refund.year} does not cover it, so it returns "
+        f"deducted tax"
+        if refund.dividends
+        else f"the account has no {refund.what}, so whether it returns deducted tax is unknown"
+    )
     return ValueError(
         f"Refund cross-year detected: {t.sum} {t.currency} received {received.isoformat()} (uuid={t.uuid}) relates "
-        f"to {refund.what}, and the tax withheld above the treaty limit and not deducted in {refund.year} does not "
-        f"cover it, so it returns deducted tax. Under art. 45 ust. 3a of the PIT act the return for {refund.year} "
+        f"to {refund.what}, and {cover}. Under art. 45 ust. 3a of the PIT act the return for {refund.year} "
         f"stays as filed and the deducted part is added back in the return for {received.year}. No source names a "
         f"PIT-38 field for that add-back; the ways on record are PIT-36 for the year of the refund (Izba Skarbowa "
         f"w Warszawie, IPPB2/415-1047/08-6/MG, for a dividend settled in PIT-36), lowering the tax paid abroad in "
@@ -517,10 +524,10 @@ def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
     )
 
 
-def _later_year_withholding(t: Transaction, tx_date: date, div: DividendEvent) -> ValueError:
+def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> ValueError:
     return ValueError(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) changes the tax "
-        f"withheld on the {div.symbol} dividend of {div.date.isoformat()}, an earlier year. The PIT act names no "
+        f"withheld on {what}, an earlier year. The PIT act names no "
         f"year for an additional withholding: decide it with a tax adviser, book it by hand and take the row out of "
         f"the transactions file."
     )
@@ -562,7 +569,9 @@ def _handle_tax_withheld(
         div, parent_rate, parent_is_refund = parent
         if div.date.year < tx_date.year:
             if t.sum < 0:
-                raise _later_year_withholding(t, tx_date, div)
+                raise _later_year_withholding(
+                    t, tx_date, f"the {div.symbol} dividend of {div.date.isoformat()}"
+                )
             what = f"the {div.symbol} dividend of {div.date.isoformat()}"
             return _LaterYearRefund(t, tx_date, what, div.date.year, [div], parent_rate)
         rate = parent_rate if t.sum > 0 or parent_is_refund else nbp_rate
@@ -604,21 +613,40 @@ def _handle_tax_withheld(
         dividend_events.append(_paper_tax_correction(t, symbol, country, nbp_rate, tax_years))
         return
 
-    sign_amount = tax_amount if t.sum < 0 else -tax_amount
-    sign_pln = tax_pln if t.sum < 0 else -tax_pln
-    matched = _match_tax_by_timestamp(
-        t,
-        sign_amount,
-        sign_pln,
-        dividend_txns_by_symbol,
-        max_delta_ms=120_000,
-        symbol_override=symbol,
-    )
-    if matched is not None:
-        tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
-        return
+    earlier = [
+        (ts, ev)
+        for ts, ev in dividend_txns_by_symbol.get(symbol, [])
+        if _normalize_account(ev.account_id) == _normalize_account(t.account_id)
+        and ev.gross_amount > 0
+        and ts < t.timestamp
+    ]
+    payment = re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment)
+    tax_year = re.match(r"TY(\d{4})\b", t.comment)
+    named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
+    stated = None if named else tax_year or payment
+    if named:
+        named_year = max(named, key=lambda x: x[0])[1].date.year
+    else:
+        named_year = int(stated.group(1)) if stated else tx_date.year
+
+    if t.sum < 0 or named_year >= tx_date.year:
+        sign_amount = tax_amount if t.sum < 0 else -tax_amount
+        sign_pln = tax_pln if t.sum < 0 else -tax_pln
+        matched = _match_tax_by_timestamp(
+            t,
+            sign_amount,
+            sign_pln,
+            dividend_txns_by_symbol,
+            max_delta_ms=120_000,
+            symbol_override=symbol,
+        )
+        if matched is not None:
+            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
+            return
 
     if t.sum < 0:
+        if named_year < tx_date.year:
+            raise _later_year_withholding(t, tx_date, f"{symbol} dividends of {named_year}")
         key = (symbol, tx_date.isoformat())
         matching_divs = dividend_by_symbol_date.get(key, [])
         if not matching_divs:
@@ -632,24 +660,14 @@ def _handle_tax_withheld(
         return
 
     # Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns.
-    earlier = [
-        (ts, ev)
-        for ts, ev in dividend_txns_by_symbol.get(symbol, [])
-        if _normalize_account(ev.account_id) == _normalize_account(t.account_id)
-        and ev.gross_amount > 0
-        and ts < t.timestamp
-    ]
-    payment = re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment)
-    tax_year = re.match(r"TY(\d{4})\b", t.comment)
-    named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
-    stated = None if named else tax_year or payment
     parent_div = None
-    if stated and int(stated.group(1)) < tx_date.year:
-        year = int(stated.group(1))
-        of_year = [ev for _, ev in earlier if ev.date.year == year]
-        if earlier or not tax_year:
+    if stated and named_year < tx_date.year:
+        of_year = [ev for _, ev in earlier if ev.date.year == named_year]
+        if earlier:
             rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
-            return _LaterYearRefund(t, tx_date, f"{symbol} dividends of {year}", year, of_year, rate)
+            return _LaterYearRefund(
+                t, tx_date, f"{symbol} dividends of {named_year}", named_year, of_year, rate
+            )
     elif earlier:
         parent_div = max(named or earlier, key=lambda x: x[0])[1]
         if parent_div.date.year < tx_date.year:

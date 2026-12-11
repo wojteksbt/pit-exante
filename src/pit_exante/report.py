@@ -786,7 +786,15 @@ def generate_year_report(
     variant_suffix = " (wariant 18)" if report.year >= _PIT38_W18_FIRST_YEAR else ""
     lines.append(f" INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok {report.year}{variant_suffix}")
     lines.append("═" * 70)
-    lines.extend(_render_pit38_filling_instructions(report, all_reports))
+    if report.undeducted_tax_refunds and not report.pit38_events and not report.dividend_events:
+        lines.append("")
+        lines.append(
+            "  W tym roku nie ma przychodów do PIT-38, a zwroty podatku u źródła wymienione wyżej nie"
+        )
+        lines.append("  zmieniają podatku, więc PIT-38 z tego tytułu nie jest potrzebny.")
+        lines.append("")
+    else:
+        lines.extend(_render_pit38_filling_instructions(report, all_reports))
 
     lines.append("═" * 70)
     lines.append(f" ZAŁĄCZNIKI PIT/ZG — Rok {report.year}")

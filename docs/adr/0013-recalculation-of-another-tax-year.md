@@ -18,8 +18,8 @@ dodatkowego pobrania przepis roku nie wskazuje.
 
 ## Decision
 
-Gdy komentarz przeliczenia wskazuje rok podatkowy (`TYrrrr`) inny niż rok
-zaksięgowania, kalkulator zatrzymuje się, dopóki `tax_years.json` obok
+Gdy komentarz przeliczenia wskazuje rok podatkowy (`TYrrrr`) albo datę
+wypłaty (`PD rrrr-mm-dd`) z roku innego niż rok zaksięgowania, kalkulator zatrzymuje się, dopóki `tax_years.json` obok
 pliku transakcji (albo `--tax-years`) nie poda roku dla `uuid` tego
 wiersza:
 

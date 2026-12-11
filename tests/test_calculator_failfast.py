@@ -514,6 +514,12 @@ class TestRefundCrossYear:
         assert "2025-02-03  AAPL.NASDAQ     15.0 USD: zwrot podatku pobranego w 2024 ponad limit UPO" in text
         assert "KIS 0114-KDIP3-1.4011.797.2025.1.EC" in text
 
+    def test_year_with_only_such_a_refund_needs_no_pit38(self, tmp_path, stable_nbp_rate):
+        reports, _ = self._later_refund(tmp_path, withheld="30.0", refund="15.0")
+        text = generate_year_report({r.year: r for r in reports}[2025], all_reports=reports)
+        assert "PIT-38 z tego tytułu nie jest potrzebny" in text
+        assert "pierwsze złożenie" not in text
+
     @pytest.mark.parametrize(("withheld", "refund"), [("30.0", "20.0"), ("15.0", "5.0")])
     def test_refund_reaching_the_deducted_part_stops_with_the_ways_to_report_it(
         self, tmp_path, stable_nbp_rate, withheld, refund
@@ -584,6 +590,58 @@ class TestRefundCrossYear:
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="rollback1.*an earlier year"):
+            calculator.calculate(path)
+
+    def test_refund_naming_an_earlier_tax_year_is_not_matched_by_time_to_this_years_dividend(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            *self._later_refund_rows(withheld="30.0", refund="1.0")[:2],
+            *self._dividend("div2", 20, TS_2025_02_03, "2025-02-03"),
+            self._refund_by_comment(
+                "TY2024 H2 US TAX recalculation for AAPL.NASDAQ Income code:06", ts=TS_2025_02_03 + 30_000
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        year = {r.year: r for r in reports}[2025]
+        assert ([e.tax_withheld for e in year.dividend_events], len(year.undeducted_tax_refunds)) == (
+            [Decimal("7.5")],
+            1,
+        )
+
+    def test_withholding_naming_an_earlier_tax_year_on_a_dividend_day_raises(self, tmp_path, stable_nbp_rate):
+        txns = [
+            *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
+            *self._dividend("div2", 3, TS_2025_02_03, "2025-02-03"),
+            _txn(
+                uuid="tax9",
+                id=9,
+                timestamp=TS_2025_02_03 + 3_600_000,
+                valueDate="2025-02-03",
+                operationType="US TAX",
+                sum="-2.0",
+                comment="TY2024 US TAX recalculation for AAPL.NASDAQ Income code:06",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="tax9.*AAPL.NASDAQ dividends of 2024, an earlier year"):
+            calculator.calculate(path)
+
+    def test_refund_of_a_tiny_amount_naming_a_year_without_dividends_raises(self, tmp_path, stable_nbp_rate):
+        txns = [
+            *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
+            _txn(
+                uuid="refund1",
+                id=9,
+                timestamp=TS_2025_02_03,
+                operationType="US TAX",
+                sum="0.001",
+                comment="Tax recalculation for 2 shares ExD 2023-05-05 PD 2023-05-05 dividend AAPL.NASDAQ 50.00 USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="Refund cross-year detected.*no AAPL.NASDAQ dividends of 2023"):
             calculator.calculate(path)
 
     def test_refund_naming_a_tax_year_goes_to_that_years_dividends(self, tmp_path, stable_nbp_rate):
@@ -1223,6 +1281,22 @@ class TestRefundRate:
 
 
 class TestTaxCorrectionWithoutADividend:
+    def test_refund_naming_an_earlier_payment_date_of_a_paper_without_dividends_needs_a_year(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            _txn(
+                uuid="refund1",
+                timestamp=TS_2025_02_03,
+                operationType="US TAX",
+                sum="2.0",
+                comment="Tax recalculation for 2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 50.00 USD",
+            )
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="refund1.*corrects tax year 2024"):
+            calculator.calculate(path)
+
     def test_correction_for_a_paper_without_dividends_goes_to_that_papers_country(
         self, tmp_path, stable_nbp_rate
     ):

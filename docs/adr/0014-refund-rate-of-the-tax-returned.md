@@ -42,8 +42,10 @@ więc zwrot podatku pobranego ponad ten limit i nieodliczonego nie zmienia
 podatku: raport roku zwrotu wymienia go w osobnej linii. Zwrot, który
 sięga odliczonej części, zatrzymuje kalkulator, bo żadne źródło nie
 wskazuje rubryki PIT-38 na doliczenie (ADR-0006, dopisek 2026-12-11).
-Zwrot, którego komentarz wskazuje tylko rok podatkowy, porównuje się
-z nieodliczoną częścią po najwyższym kursie dywidend papieru z tego roku.
+Zwrot, którego komentarz wskazuje rok podatkowy albo datę wypłaty bez
+pasującej dywidendy, porównuje się z nieodliczoną częścią po najwyższym
+kursie dywidend papieru z tego roku; takiego zwrotu nie dopasowuje się po
+czasie zaksięgowania do dywidendy z roku otrzymania.
 Zwrot bez wcześniejszej dywidendy papieru na rachunku, w tym przeliczenie
 bez wskazanego papieru, idzie drogą ADR-0013: trafia do roku z
 `tax_years.json` jako ujemny podatek zapłacony za granicą, bez podziału na
