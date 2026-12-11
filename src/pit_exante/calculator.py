@@ -299,6 +299,8 @@ def _handle_trade(
 
 
 def _is_share_leg(t: Transaction) -> bool:
+    if t.asset in BARE_CURRENCIES:
+        return False
     return t.asset == t.symbol_id or bool(t.symbol_id and t.asset.startswith(t.symbol_id.split(".")[0]))
 
 

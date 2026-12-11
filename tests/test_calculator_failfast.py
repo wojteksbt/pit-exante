@@ -569,6 +569,66 @@ class TestReverseSplitOrchestration:
         assert fractional.cost_pln == Decimal("0")
         assert sum(lot.quantity for lot in positions[("TEST0001", "SPLIT.NYSE")]) == Decimal("50")
 
+    def test_cash_leg_of_a_ticker_that_starts_like_its_currency_is_cash(self, tmp_path, stable_nbp_rate):
+        day = TS_2024_01_15 + 100 * 24 * 3600 * 1000
+        txns = [
+            _txn(
+                uuid="b",
+                id=1,
+                symbolId="U.NYSE",
+                operationType="TRADE",
+                sum="101.0",
+                transactionPrice="10.00",
+                asset="U.NYSE",
+                orderId="o1",
+            ),
+            _txn(
+                uuid="bc",
+                id=2,
+                symbolId="U.NYSE",
+                operationType="TRADE",
+                sum="-1010.0",
+                asset="USD",
+                orderId="o1",
+            ),
+            _txn(
+                uuid="out",
+                id=3,
+                timestamp=day,
+                valueDate="2024-04-24",
+                symbolId="U.NYSE",
+                operationType="CORPORATE ACTION",
+                sum="-101.0",
+                asset="U.NYSE",
+            ),
+            _txn(
+                uuid="in",
+                id=4,
+                timestamp=day,
+                valueDate="2024-04-24",
+                symbolId="U.NYSE",
+                operationType="CORPORATE ACTION",
+                sum="50.0",
+                asset="U.NYSE",
+                transactionPrice="20.00",
+            ),
+            _txn(
+                uuid="cash",
+                id=5,
+                timestamp=day,
+                valueDate="2024-04-24",
+                symbolId="U.NYSE",
+                operationType="CORPORATE ACTION",
+                sum="11.0",
+                asset="USD",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"U.NYSE": "STOCK"})
+        reports, positions = calculator.calculate(path)
+        [fractional] = [e for r in reports for e in r.pit38_events if e.event_type == "fractional_cash"]
+        assert fractional.income_pln == Decimal("44.00")
+        assert sum(lot.quantity for lot in positions[("TEST0001", "U.NYSE")]) == Decimal("50")
+
 
 class TestRowsTheCalculatorCannotPlaceStop:
     def _bought(self, symbol):
