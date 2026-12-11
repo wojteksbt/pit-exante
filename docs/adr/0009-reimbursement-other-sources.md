@@ -3,11 +3,11 @@
 **Status:** Accepted
 **Date:** 2026-05-26
 **Supersedes:** —
-**Related:** ADR-0006 (cross-year dividend refund — manualne A/B), ADR-0002 (fail-fast policy)
+**Related:** ADR-0006 (cross-year dividend refund — ręczne doliczenie w roku zwrotu), ADR-0002 (fail-fast policy)
 
 ## Context
 
-Exante `operationType: REIMBURSEMENT` (zwrot środków za błędnie wykonane zlecenie brokerskie) cicho wpadał w `case _: return TaxCategory.SKIP` klasyfikatora. Skutek: pierwszy real-data event REIMBURSEMENT (zwrot brokera za duplikat zlecenia SELL, który wygenerował nielegalną krótką pozycję na rachunku non-margin) **nie pojawiał się w żadnym wyjściowym PIT-cie** → potencjalne underpayment.
+Exante `operationType: REIMBURSEMENT` (zwrot środków za błędnie wykonane zlecenie brokerskie) cicho wpadał w `case _: return TaxCategory.SKIP` klasyfikatora. Skutek: pierwszy real-data event REIMBURSEMENT (zwrot brokera za duplikat zlecenia SELL, który wygenerował niedozwoloną krótką pozycję na rachunku non-margin) **nie pojawiał się w żadnym wyjściowym PIT-cie** → potencjalne underpayment.
 
 Wymagane: jednoznaczna reguła routingu REIMBURSEMENT do odpowiedniej deklaracji PIT, niezależna od kwoty, konsystentna dla kolejnych zwrotów, audit-defensible.
 
@@ -47,7 +47,7 @@ Implementacja:
 ## Empirical evidence
 
 - **1 rzeczywisty REIMBURSEMENT** w danych autora (USD denominacja, brak `symbolId`/`comment`/`parentUuid` w payload — minimalny shape).
-- **Kontekst typowego case'u:** duplikat zlecenia SELL na rachunku non-margin → wygenerowanie nielegalnej krótkiej pozycji → buy-to-close po wyższej cenie generuje stratę PIT-38 → po skardze klienta broker wypłaca REIMBURSEMENT cofający ekonomicznie wynik błędu. Ten kontekst jest reprezentatywny dla case'u, dla którego ta reguła powstała.
+- **Kontekst typowego case'u:** duplikat zlecenia SELL na rachunku non-margin → wygenerowanie niedozwolonej krótkiej pozycji → buy-to-close po wyższej cenie generuje stratę PIT-38 → po skardze klienta broker wypłaca REIMBURSEMENT cofający ekonomicznie wynik błędu. Ten kontekst jest reprezentatywny dla case'u, dla którego ta reguła powstała.
 - **Linia KIS dla Linii B (świadczenia peryferyjne, art. 20):** 0114-KDIP3-1.4011.373.2024.1.MG, 0114-KDIP3-1.4011.68.2025.1.AK.
 - **Linia KIS + NSA dla Linii E (neutralność, art. 405 k.c. bezpodstawne wzbogacenie):** 0113-KDIPT2-2.4011.427.2025.3.ACZ, 0114-KDIP3-1.4011.237.2022.2, 0112-KDIL2-1.4011.281.2025.1.KF.
 - **Praktyka rynkowa:** Saxo Bank Polska księguje analogiczne zwroty w PIT-36 inne źródła. Biura podatkowe (mainstream) idą tą samą drogą.
@@ -56,7 +56,7 @@ Implementacja:
 
 - **Zerowe ryzyko underpayment** dla REIMBURSEMENT — eksplicytny case w klasyfikatorze + obowiązkowa sekcja w raporcie.
 - **Filing implication:** użytkownik, który dotąd nie składał PIT-36, w roku z REIMBURSEMENT musi dodatkowo złożyć **PIT-36** (sekcja D wiersz "Inne źródła"). Nowy formularz: ~10 min w e-Urząd Skarbowy, dane osobowe auto-fill, wiersz inne źródła wpisuje samodzielnie. Numeracja pozycji zależy od wariantu formularza za rok deklarowany — instrukcja kalkulatora celowo nie wpisuje numerów, żeby raport nie zardzewiał przy nowych wariantach.
-- **Tax impact:** podatek od inne źródła = `12%`/`32%` × przychód × (po pomniejszeniu kwotą wolną od podatku, jeśli to jedyne dochody na skali). Dla niskich kwot REIMBURSEMENT i braku innych dochodów na skali → realny podatek 0 PLN (kwota wolna pokrywa). Dla wyższych kwot lub posiadania innych dochodów na skali — sumują się.
+- **Tax impact:** podatek od innych źródeł = `12%`/`32%` × przychód × (po pomniejszeniu kwotą wolną od podatku, jeśli to jedyne dochody na skali). Dla niskich kwot REIMBURSEMENT i braku innych dochodów na skali → realny podatek 0 PLN (kwota wolna pokrywa). Dla wyższych kwot lub posiadania innych dochodów na skali — sumują się.
 - **PIT-38 za rok pierwotnej transakcji NIE jest modyfikowane** — strata z pierwotnej (błędnej) transakcji pozostaje zaksięgowana. Brak retroaktywnej korekty.
 - **Reguła skaluje się** do kolejnych zwrotów: te same case'y w przyszłości pójdą tym samym torem.
 - **Test coverage:** `tests/test_reimbursement.py`, `tests/test_classifier.py::test_reimbursement`.

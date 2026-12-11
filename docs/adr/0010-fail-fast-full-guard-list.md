@@ -19,8 +19,8 @@ Pre-2026-04 kod używał miks (1) i (2). Konsekwencja: kalkulator producował
 "prawie poprawny" PIT w przypadku anomalii, a użytkownik składał błędny PIT
 nie zauważając warning'u.
 
-ADR-0002 wprowadził zatrzymanie dla pięciu anomalii. W grudniu 2026 doszły
-kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała się
+ADR-0002 wprowadził zatrzymanie dla pięciu anomalii. W grudniu 2026 wyszły
+na jaw kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała się
 USD, nieznany typ operacji był pomijany, CFD rozpoznawano progiem kwotowym
 zamiast typem instrumentu, kraj bez stawki UPO dostawał 19% (ADR-0011),
 corporate action inna niż reverse split i podatek u źródła bez dywidendy
@@ -39,11 +39,15 @@ instrument bez metadanych daje `UnknownInstrumentError`, podklasę
 | Anomalia | Test |
 |---|---|
 | Zwrot podatku u źródła większy niż pobrany podatek | `TestOverRefund` |
-| Zwrot dotyczący dywidendy z poprzedniego roku (ADR-0006) | `TestRefundCrossYear` |
-| Dywidenda albo sprzedaż papieru z nieznanego kraju, kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
+| Zwrot dotyczący dywidendy z wcześniejszego roku (także wskazanego komentarzem), który sięga odliczonej części podatku (ADR-0006); dodatkowe pobranie albo cofnięcie zwrotu powiązane z dywidendą z wcześniejszego roku | `TestRefundCrossYear` |
+| Dywidenda, sprzedaż albo korekta podatku bez dywidendy papieru z nieznanego kraju; kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
 | Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
 | Instrument bez metadanych i bez override'u, nieznany `symbolType`, w tym opcje, futures i obligacje | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises`, `test_types_without_a_rule_of_their_own_raise` |
 | Wiersz instrumentu, którego waluty nie da się ustalić | `TestUnknownCurrency` |
+| Waluta spoza kursów NBP obsługiwanych przez kalkulator, także w REIMBURSEMENT | `test_invalid_currency_raises`, `test_reimbursement_unsupported_currency_fails_fast` |
+| Kurs NBP, którego nie da się ustalić: dzień sprzed archiwum NBP (2002), brak kursu w 7 dniach przed transakcją, odpowiedź NBP z inną datą albo walutą niż w zapytaniu, błąd API po ponownych próbach albo błąd 4xx inny niż 404 | `test_pre_archive_date_raises`, `test_max_fallback_exceeded_raises`, `test_effective_date_mismatch_raises`, `test_currency_code_mismatch_raises`, `test_5xx_exhausts_retries_raises`, `test_4xx_does_not_retry` |
+| Sprzedaż większa niż posiadana pozycja długa; odkup większy niż pozycja krótka | `test_sell_more_than_owned_raises`, `test_short_underflow_raises` |
+| Komentarz splitu bez czytelnego stosunku akcji | `test_parse_split_invalid_raises` |
 | Nieznany `operationType` | `test_unknown_type_raises` |
 | Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja); reverse split, który usuwa inną liczbę akcji niż jest na rachunku | `TestRowsTheCalculatorCannotPlaceStop` |
 | Podatek u źródła, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty); wiersz podatku bez waluty | `TestRowsTheCalculatorCannotPlaceStop` |
@@ -51,9 +55,10 @@ instrument bez metadanych daje `UnknownInstrumentError`, podklasę
 | Wiersze corporate action, których nie da się sparować w jedno zdarzenie | `TestCorporateActionPairing` |
 | Przeliczenie podatku za inny rok podatkowy bez zapisanego roku (ADR-0013) | `TestRecalculationOfAnotherTaxYear` |
 
-Korekta podatku bez dywidendy, która wskazuje papier albo jest wierszem
-`US TAX`, nie zatrzymuje: trafia z zerowym przychodem do kraju papieru
-(wiersz `US TAX` — do USA), w roku według ADR-0013.
+Korekta podatku bez dywidendy, która wskazuje papier znanego kraju albo
+jest wierszem `US TAX` bez wskazanego papieru, nie zatrzymuje: trafia
+z zerowym przychodem do kraju papieru (wiersz `US TAX` — do USA), w roku
+według ADR-0013.
 
 Jeden wyjątek od zatrzymania: **sprzedaż akcji bez otwartej pozycji**.
 Broker ją wykonuje (ADR-0009 opisuje taki przypadek), a podatek powstaje
@@ -96,7 +101,7 @@ sprawdzenie danych Exante).
 - Niektóre strażniki (nieznany kraj, dywidenda na CFD) wymagają od
   użytkownika modyfikacji `symbol_overrides.json` lub `country.py`, zanim
   kalkulator zacznie znowu działać — to feature, nie bug
-- ADR-0006 opisuje zwrot dotyczący poprzedniego roku z opcjami A/B
-  do podjęcia decyzji
+- ADR-0006 opisuje zwrot dotyczący poprzedniego roku: rok według art. 45
+  ust. 3a i ręczne doliczenie, dopóki kalkulator go nie liczy
 - Zdarzenie podobne do REIMBURSEMENT (ADR-0009), ale z innym
   `operationType`, zatrzymuje kalkulator jako nieznany typ operacji

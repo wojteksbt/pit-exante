@@ -607,7 +607,7 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append("    dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy")
     lines.append("    PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.")
     lines.append(f"    Jeśli {_fmt(total).strip()} PLN to Twoje jedyne dochody na skali →")
-    lines.append("    podatek od inne źródła = 0 PLN (pełne pokrycie kwotą wolną).")
+    lines.append("    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).")
     lines.append("    Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,")
     lines.append("    inne źródła z innych płatników) — sumują się i wpływają na próg.")
     lines.append("")
@@ -717,6 +717,16 @@ def generate_year_report(
     )
     lines.append("")
 
+    if report.undeducted_tax_refunds:
+        lines.append("ZWROTY PODATKU U ŹRÓDŁA ZA WCZEŚNIEJSZE LATA (bez wpływu na podatek):")
+        for r in report.undeducted_tax_refunds:
+            lines.append(
+                f"  {r.date.isoformat()}  {r.symbol:<16}{r.amount} {r.currency}: zwrot podatku pobranego w "
+                f"{r.dividend_year} ponad limit UPO i nieodliczonego — nie dolicza się (art. 45 ust. 3a; "
+                f"KIS 0114-KDIP3-1.4011.797.2025.1.EC)"
+            )
+        lines.append("")
+
     if report.dividends_by_country:
         country_names = {"US": "USA", "CA": "Kanada", "SE": "Szwecja"}
 
@@ -776,7 +786,15 @@ def generate_year_report(
     variant_suffix = " (wariant 18)" if report.year >= _PIT38_W18_FIRST_YEAR else ""
     lines.append(f" INSTRUKCJA WYPEŁNIENIA PIT-38 — Rok {report.year}{variant_suffix}")
     lines.append("═" * 70)
-    lines.extend(_render_pit38_filling_instructions(report, all_reports))
+    if report.undeducted_tax_refunds and not report.pit38_events and not report.dividend_events:
+        lines.append("")
+        lines.append(
+            "  W tym roku nie ma przychodów do PIT-38, a zwroty podatku u źródła wymienione wyżej nie"
+        )
+        lines.append("  zmieniają podatku, więc PIT-38 z tego tytułu nie jest potrzebny.")
+        lines.append("")
+    else:
+        lines.extend(_render_pit38_filling_instructions(report, all_reports))
 
     lines.append("═" * 70)
     lines.append(f" ZAŁĄCZNIKI PIT/ZG — Rok {report.year}")

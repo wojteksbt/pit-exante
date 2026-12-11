@@ -63,8 +63,9 @@ Każdy z indeksów obsługuje **inną strategię łączenia** TAX → DIVIDEND:
   — używany przez `_match_tax_by_timestamp` do dopasowania w oknie
   czasowym ±60s (lub ±120s dla US TAX). Zachowuje timestamp w ms,
   żeby wybrać najbliższy event.
-- `tax_to_dividend_map: dict[tax_uuid, DividendEvent]` — chain
-  following. Gdy TAX jest rolled-back przez kolejny TAX o
+- `tax_to_dividend_map: dict[tax_uuid, (DividendEvent, kurs, czy_zwrot)]`
+  — chain following; kurs to kurs NBP, po którym przeliczono wiersz
+  (ADR-0014). Gdy TAX jest rolled-back przez kolejny TAX o
   `parent_uuid = previous_tax.uuid`, drugi TAX musi znaleźć **ten
   sam** dividend, do którego linkował pierwszy. Bez tego refundy
   nie merge'ują się poprawnie.

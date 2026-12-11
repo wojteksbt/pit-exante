@@ -82,7 +82,7 @@ RAZEM                                                 176,66          0,00      
     dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy
     PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.
     Jeśli 176,66 PLN to Twoje jedyne dochody na skali →
-    podatek od inne źródła = 0 PLN (pełne pokrycie kwotą wolną).
+    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).
     Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,
     inne źródła z innych płatników) — sumują się i wpływają na próg.
 

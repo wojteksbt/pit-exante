@@ -24,6 +24,7 @@ from .models import (
     TaxCategory,
     TaxEvent,
     Transaction,
+    UndeductedTaxRefund,
     UnknownCurrencyError,
     UnknownInstrumentError,
     YearReport,
@@ -299,6 +300,8 @@ def _handle_trade(
 
 
 def _is_share_leg(t: Transaction) -> bool:
+    if t.asset in BARE_CURRENCIES:
+        return False
     return t.asset == t.symbol_id or bool(t.symbol_id and t.asset.startswith(t.symbol_id.split(".")[0]))
 
 
@@ -355,7 +358,7 @@ def _handle_corporate_action(
 ) -> None:
     """Apply a reverse split: old shares removed, new ones added, the fraction paid in cash.
 
-    The cash leg uses the NBP rate of its own payout date, as the tax service's statement does (ADR-0005).
+    The cash leg uses the NBP rate of its own payout date, as the tax service's statement does.
     """
     assert t.symbol_id is not None
 
@@ -408,7 +411,7 @@ def _handle_corporate_action(
 
 def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]) -> date:
     """Date a tax recalculation is reported under; one that corrects another tax year needs a recorded year (ADR-0013)."""
-    m = re.match(r"TY(\d{4})\b", t.comment or "")
+    m = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or "")
     if not m or int(m.group(1)) == tx_date.year:
         return tx_date
     corrected = int(m.group(1))
@@ -419,9 +422,10 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
         return date(corrected, 12, 31)
     raise ValueError(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) corrects tax year "
-        f"{corrected}: {t.comment!r}. It belongs either to {corrected}, which means correcting that return, or to "
-        f"{tx_date.year}, the year it was booked (ADR-0013). Write the chosen year under its uuid in tax_years.json "
-        f"next to the transactions file."
+        f"{corrected}: {t.comment!r}. A refund belongs to {tx_date.year}, the year it was received (art. 45 ust. 3a "
+        f"of the PIT act); for an additional withholding the act names no year. Write the chosen year under its uuid "
+        f"in tax_years.json next to the transactions file: {corrected} means correcting that return, {tx_date.year} "
+        f"keeps it in the year it was booked (ADR-0013)."
     )
 
 
@@ -444,48 +448,155 @@ def _tax_correction(
     )
 
 
+def _paper_tax_correction(
+    t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
+) -> DividendEvent:
+    if t.operation_type == "US TAX":
+        return _tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years)
+    return _tax_correction(t, symbol, country, nbp_rate, tax_years)
+
+
+@dataclass
+class _LaterYearRefund:
+    row: Transaction
+    received: date
+    what: str
+    year: int
+    dividends: list[DividendEvent]
+    rate: Decimal
+
+
+def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[YearReport]) -> None:
+    """A refund of tax withheld above the treaty limit and left undeducted changes no tax; one returning deducted
+    tax, or more than was withheld, stops (ADR-0014)."""
+    by_year = {r.year: r for r in reports}
+    returned: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
+    refunded: dict[tuple[int, ...], Decimal] = defaultdict(Decimal)
+    for refund in refunds:
+        t = refund.row
+        if refund.dividends:
+            key = tuple(id(d) for d in refund.dividends)
+            refunded[key] += t.sum
+            if refunded[key] > sum(d.tax_withheld for d in refund.dividends):
+                raise ValueError(
+                    f"Over-refund detected: refund {t.sum} {t.currency} (uuid={t.uuid}) received "
+                    f"{refund.received.isoformat()}, with the earlier refunds of the same tax, exceeds the tax "
+                    f"withheld on {refund.what}. Possible Exante data error — investigate."
+                )
+        if not refund.dividends:
+            raise _deducted_tax_refunded(refund)
+        country = refund.dividends[0].country
+        report = by_year.get(refund.year)
+        paid = report.dividends_by_country.get(country) if report else None
+        undeducted = paid.tax_paid_pln - paid.tax_to_deduct_pln if paid else Decimal("0")
+        returned[(refund.year, country)] += to_pln(t.sum, refund.rate)
+        if returned[(refund.year, country)] > undeducted:
+            raise _deducted_tax_refunded(refund)
+        by_year[refund.received.year].undeducted_tax_refunds.append(
+            UndeductedTaxRefund(
+                date=refund.received,
+                symbol=refund.dividends[0].symbol,
+                account_id=t.account_id,
+                amount=t.sum,
+                currency=t.currency,
+                dividend_year=refund.year,
+            )
+        )
+
+
+def _deducted_tax_refunded(refund: _LaterYearRefund) -> ValueError:
+    t, received = refund.row, refund.received
+    cover = (
+        f"the tax withheld above the treaty limit and not deducted in {refund.year} does not cover it, so it returns "
+        f"deducted tax"
+        if refund.dividends
+        else f"the account has no {refund.what}, so whether it returns deducted tax is unknown"
+    )
+    return ValueError(
+        f"Refund cross-year detected: {t.sum} {t.currency} received {received.isoformat()} (uuid={t.uuid}) relates "
+        f"to {refund.what}, and {cover}. Under art. 45 ust. 3a of the PIT act the return for {refund.year} "
+        f"stays as filed and the deducted part is added back in the return for {received.year}. No source names a "
+        f"PIT-38 field for that add-back; the ways on record are PIT-36 for the year of the refund (Izba Skarbowa "
+        f"w Warszawie, IPPB2/415-1047/08-6/MG, for a dividend settled in PIT-36), lowering the tax paid abroad in "
+        f"section G of the PIT-38 for {received.year} (poz. 46, from 2025 poz. 48; by analogy to KIS "
+        f"0113-KDIPT2-3.4011.550.2026.2.SJ), or an individual interpretation. Take the refund row out of the "
+        f"transactions file and report the add-back by hand (ADR-0006)."
+    )
+
+
+def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> ValueError:
+    return ValueError(
+        f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) changes the tax "
+        f"withheld on {what}, an earlier year. The PIT act names no "
+        f"year for an additional withholding: decide it with a tax adviser, book it by hand and take the row out of "
+        f"the transactions file."
+    )
+
+
+def _names_earlier_year(t: Transaction, tx_date: date) -> bool:
+    stated = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(
+        r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or ""
+    )
+    return bool(stated) and int(stated.group(1)) < tx_date.year
+
+
+def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
+    amount = abs(t.sum)
+    if t.sum > 0:
+        div.tax_withheld -= amount
+        div.tax_withheld_pln -= to_pln(amount, rate)
+    else:
+        div.tax_withheld += amount
+        div.tax_withheld_pln += to_pln(amount, rate)
+
+
 def _handle_tax_withheld(
     t: Transaction,
     dividend_events: list[DividendEvent],
     dividend_by_uuid: dict[str, DividendEvent],
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]],
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
-    tax_to_dividend_map: dict[str, DividendEvent],
+    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]],
     unlinked_tax_entries: list[Transaction],
     country_of: Callable[[str, str | None], str],
     tax_years: dict[str, int],
-) -> None:
+) -> _LaterYearRefund | None:
     tx_date = _timestamp_date(t)
     tax_amount = abs(t.sum)
     nbp_rate = get_rate(_require_currency(t), tx_date)
     tax_pln = to_pln(tax_amount, nbp_rate)
 
-    if t.parent_uuid and t.parent_uuid in dividend_by_uuid:
+    parent = None
+    if t.parent_uuid in dividend_by_uuid:
         div = dividend_by_uuid[t.parent_uuid]
-        if t.sum > 0:
-            div.tax_withheld -= tax_amount
-            div.tax_withheld_pln -= tax_pln
-        else:
-            div.tax_withheld += tax_amount
-            div.tax_withheld_pln += tax_pln
-        tax_to_dividend_map[t.uuid] = div
+        parent = (div, div.nbp_rate, False)
+    elif t.parent_uuid in tax_to_dividend_map:
+        parent = tax_to_dividend_map[t.parent_uuid]
+    if parent is not None:
+        div, parent_rate, parent_is_refund = parent
+        if div.date.year < tx_date.year:
+            if t.sum < 0:
+                raise _later_year_withholding(
+                    t, tx_date, f"the {div.symbol} dividend of {div.date.isoformat()}"
+                )
+            what = f"the {div.symbol} dividend of {div.date.isoformat()}"
+            return _LaterYearRefund(t, tx_date, what, div.date.year, [div], parent_rate)
+        rate = parent_rate if t.sum > 0 or parent_is_refund else nbp_rate
+        _book_tax_row(div, t, rate)
+        tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
         return
 
-    if t.parent_uuid and t.parent_uuid in tax_to_dividend_map:
-        # Mirror direct-link sign handling: positive sum = refund,
-        # negative sum = additional WHT.
-        div = tax_to_dividend_map[t.parent_uuid]
-        if t.sum > 0:
-            div.tax_withheld -= tax_amount
-            div.tax_withheld_pln -= tax_pln
-        else:
-            div.tax_withheld += tax_amount
-            div.tax_withheld_pln += tax_pln
-        return
-
-    if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
-        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
+    if (
+        t.operation_type == "TAX"
+        and not t.parent_uuid
+        and t.symbol_id
+        and not (t.sum > 0 and _names_earlier_year(t, tx_date))
+    ):
+        matched = _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol)
+        if matched is None:
             unlinked_tax_entries.append(t)
+        else:
+            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
         return
 
     if not t.comment:
@@ -511,26 +622,43 @@ def _handle_tax_withheld(
             raise UnknownCountryError(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
-        if us_tax:
-            dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
-        else:
-            dividend_events.append(_tax_correction(t, symbol, country, nbp_rate, tax_years))
+        dividend_events.append(_paper_tax_correction(t, symbol, country, nbp_rate, tax_years))
         return
 
-    sign_amount = tax_amount if t.sum < 0 else -tax_amount
-    sign_pln = tax_pln if t.sum < 0 else -tax_pln
-    matched = _match_tax_by_timestamp(
-        t,
-        sign_amount,
-        sign_pln,
-        dividend_txns_by_symbol,
-        max_delta_ms=120_000,
-        symbol_override=symbol,
-    )
-    if matched:
-        return
+    earlier = [
+        (ts, ev)
+        for ts, ev in dividend_txns_by_symbol.get(symbol, [])
+        if _normalize_account(ev.account_id) == _normalize_account(t.account_id)
+        and ev.gross_amount > 0
+        and ts < t.timestamp
+    ]
+    payment = re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment)
+    tax_year = re.match(r"TY(\d{4})\b", t.comment)
+    named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
+    stated = None if named else tax_year or payment
+    if named:
+        named_year = max(named, key=lambda x: x[0])[1].date.year
+    else:
+        named_year = int(stated.group(1)) if stated else tx_date.year
+
+    if named_year >= tx_date.year:
+        sign_amount = tax_amount if t.sum < 0 else -tax_amount
+        sign_pln = tax_pln if t.sum < 0 else -tax_pln
+        matched = _match_tax_by_timestamp(
+            t,
+            sign_amount,
+            sign_pln,
+            dividend_txns_by_symbol,
+            max_delta_ms=120_000,
+            symbol_override=symbol,
+        )
+        if matched is not None:
+            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
+            return
 
     if t.sum < 0:
+        if named_year < tx_date.year:
+            raise _later_year_withholding(t, tx_date, f"{symbol} dividends of {named_year}")
         key = (symbol, tx_date.isoformat())
         matching_divs = dividend_by_symbol_date.get(key, [])
         if not matching_divs:
@@ -543,41 +671,28 @@ def _handle_tax_withheld(
         div.tax_withheld_pln += tax_pln
         return
 
-    # Try first to link cross-date refund to nearest preceding parent
-    # dividend (same symbol+account): per art. 11a ust. 2 the withholding
-    # and its correction use the NBP rate of the original dividend's day.
+    # Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns.
     parent_div = None
-    for ts, ev in sorted(
-        dividend_txns_by_symbol.get(symbol, []),
-        key=lambda x: x[0],
-        reverse=True,
-    ):
-        if (
-            _normalize_account(ev.account_id) == _normalize_account(t.account_id)
-            and ev.gross_amount > 0
-            and ts < t.timestamp
-        ):
-            parent_div = ev
-            break
+    if stated and named_year < tx_date.year:
+        of_year = [ev for _, ev in earlier if ev.date.year == named_year]
+        if earlier:
+            rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
+            return _LaterYearRefund(
+                t, tx_date, f"{symbol} dividends of {named_year}", named_year, of_year, rate
+            )
+    elif earlier:
+        parent_div = max(named or earlier, key=lambda x: x[0])[1]
+        if parent_div.date.year < tx_date.year:
+            what = f"the {symbol} dividend of {parent_div.date.isoformat()}"
+            return _LaterYearRefund(t, tx_date, what, parent_div.date.year, [parent_div], parent_div.nbp_rate)
 
     if parent_div is not None:
-        if parent_div.date.year < tx_date.year:
-            raise ValueError(
-                f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} "
-                f"(uuid={t.uuid}) relates to the {parent_div.symbol} dividend of "
-                f"{parent_div.date.isoformat()}. Polish law has no single rule for it; decide with "
-                f"a tax adviser:\n"
-                f"  (A) correct the return for {parent_div.date.year}: lower its tax paid abroad by "
-                f"the refund, possibly with a voluntary disclosure (czynny żal);\n"
-                f"  (B) book it in {tx_date.year} as negative withholding, lowering that year's tax "
-                f"paid abroad.\n"
-                f"Then change the refund row or the code as ADR-0006 describes for the chosen option."
-            )
-        if t.sum > 0:
-            parent_div.tax_withheld -= t.sum
-        else:
-            parent_div.tax_withheld += tax_amount
-        parent_div.tax_withheld_pln = to_pln(parent_div.tax_withheld, parent_div.nbp_rate)
+        withheld = parent_div.tax_withheld
+        parent_div.tax_withheld -= t.sum
+        # The change of the rounded total at the dividend's rate, so rows booked at other rates keep their złoty.
+        parent_div.tax_withheld_pln -= to_pln(withheld, parent_div.nbp_rate) - to_pln(
+            parent_div.tax_withheld, parent_div.nbp_rate
+        )
         if parent_div.tax_withheld < 0:
             raise ValueError(
                 f"Over-refund detected: refund {t.sum} {t.currency} "
@@ -588,38 +703,12 @@ def _handle_tax_withheld(
                 f"{parent_div.tax_withheld}. "
                 f"Possible Exante data error — investigate."
             )
-        tax_to_dividend_map[t.uuid] = parent_div
+        tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate, True)
         return
 
-    if t.sum > 0:
-        div_event = DividendEvent(
-            date=tx_date,
-            symbol=symbol,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate),
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment,
-            country=country_of(symbol, t.currency),
-        )
-    else:
-        div_event = DividendEvent(
-            date=tx_date,
-            symbol=symbol,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=tax_amount,
-            tax_withheld_pln=tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment,
-            country=country_of(symbol, t.currency),
-        )
-    dividend_events.append(div_event)
+    dividend_events.append(
+        _paper_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years)
+    )
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
@@ -648,8 +737,8 @@ def _match_tax_by_timestamp(
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
     max_delta_ms: int = 60_000,
     symbol_override: str | None = None,
-) -> bool:
-    """Add the tax to the dividend of the same symbol booked closest in time; False when none is in the window.
+) -> DividendEvent | None:
+    """Add the tax to the dividend of the same symbol booked closest in time and return it; None when none is near.
 
     Exante emits TAX and DIVIDEND with nearly identical timestamps (within ms)
     but different valueDates.
@@ -657,7 +746,7 @@ def _match_tax_by_timestamp(
     """
     symbol = symbol_override or tax_txn.symbol_id
     if not symbol or symbol not in dividend_txns_by_symbol:
-        return False
+        return None
 
     best_div = None
     best_delta = float("inf")
@@ -670,8 +759,7 @@ def _match_tax_by_timestamp(
     if best_div is not None:
         best_div.tax_withheld += tax_amount
         best_div.tax_withheld_pln += tax_pln
-        return True
-    return False
+    return best_div
 
 
 def calculate(
@@ -705,7 +793,8 @@ def calculate(
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]] = defaultdict(list)
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]] = defaultdict(list)
     unlinked_tax_entries: list[Transaction] = []
-    tax_to_dividend_map: dict[str, DividendEvent] = {}
+    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]] = {}
+    later_year_refunds: list[_LaterYearRefund] = []
 
     stock_splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
 
@@ -771,7 +860,7 @@ def calculate(
                 dividend_txns_by_symbol[symbol].append((t.timestamp, div_event))
 
             case TaxCategory.TAX_WITHHELD:
-                _handle_tax_withheld(
+                later_year_refund = _handle_tax_withheld(
                     t,
                     dividend_events,
                     dividend_by_uuid,
@@ -782,6 +871,11 @@ def calculate(
                     country_of,
                     tax_years,
                 )
+                if later_year_refund is not None:
+                    later_year_refunds.append(later_year_refund)
+                    if later_year_refund.dividends:
+                        latest = max(later_year_refund.dividends, key=lambda d: d.date)
+                        tax_to_dividend_map[t.uuid] = (latest, later_year_refund.rate, True)
 
             case TaxCategory.SPLIT:
                 assert t.symbol_id is not None
@@ -868,7 +962,7 @@ def calculate(
         tx_date = _timestamp_date(t)
         currency = _require_currency(t)
         nbp_rate = get_rate(currency, tx_date)
-        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
+        if _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol) is None:
             raise ValueError(
                 f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
@@ -876,6 +970,14 @@ def calculate(
             )
 
     save_cache_if_dirty()
+
+    for div in dividend_events:
+        if div.gross_amount > 0 and div.tax_withheld < 0:
+            raise ValueError(
+                f"Over-refund detected: refunds of the tax withheld on the {div.symbol} dividend of "
+                f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
+                f"{div.tax_withheld} {div.currency}. Possible Exante data error — investigate."
+            )
 
     for event in tax_events:
         event.kind = _classify_event_kind(event, symbols, overrides)
@@ -930,7 +1032,12 @@ def calculate(
             event.income_pln = Decimal("0")
             event.cost_pln = -pl
 
-    reports = _aggregate_by_year(tax_events, dividend_events, {s.date.year for s in stock_short_sales})
+    reports = _aggregate_by_year(
+        tax_events,
+        dividend_events,
+        {s.date.year for s in stock_short_sales} | {r.received.year for r in later_year_refunds},
+    )
+    _book_later_year_refunds(later_year_refunds, reports)
     final = fifo.snapshot()
     for report in reports:
         report.open_positions, report.open_short_positions = year_end.get(report.year, final)

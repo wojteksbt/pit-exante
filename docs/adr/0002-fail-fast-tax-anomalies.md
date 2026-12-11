@@ -64,5 +64,6 @@ Każdy `ValueError` zawiera:
 - Niektóre guardy (dywidenda PLN bez kraju, CFD-dyw) wymagają od użytkownika
   modyfikacji `symbol_overrides.json` lub `country.py` zanim kalkulator
   zacznie znowu działać — to feature, nie bug
-- ADR-0006 (cross-year refund) opisuje konkretny case z opcjami A/B
-  do podjęcia decyzji
+- ADR-0006 (cross-year refund) opisuje zwrot dotyczący poprzedniego roku:
+  rok według art. 45 ust. 3a i ręczne doliczenie, dopóki kalkulator go
+  nie liczy

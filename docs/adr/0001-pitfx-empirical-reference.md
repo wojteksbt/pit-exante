@@ -10,8 +10,6 @@ Polskie regulacje PIT dla zagranicznych dywidend i transakcji kapitałowych
 gdzie ustawa milczy lub interpretacje są rozbieżne:
 
 - Czy DIV/TAX rozliczamy po dacie timestamp (execution) czy valueDate (payment)?
-- Jaki kurs NBP użyć dla refundu cross-date — z dnia refundu czy z dnia
-  oryginalnej dywidendy?
 - Czy cap WHT z UPO (art. 30a ust. 9) liczyć per-event, per-country,
   czy aggregate?
 - Jak rozliczać fractional cash z reverse splitu — koszt 0 czy proporcjonalny?
