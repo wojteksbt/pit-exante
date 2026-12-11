@@ -835,6 +835,26 @@ class TestTaxCorrectionWithoutADividend:
         with pytest.raises(ValueError, match="refund-ty.*corrects tax year 2023"):
             calculator.calculate(path)
 
+    def test_us_tax_refund_goes_to_the_us_whichever_path_books_it(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(uuid="div1", id=1, symbolId="MAPLE.TMX", operationType="DIVIDEND", sum="10.0", asset="CAD"),
+            _txn(
+                uuid="refund-us",
+                id=2,
+                timestamp=TS_2024_03_07,
+                valueDate="2024-03-07",
+                accountId="TEST0002.001",
+                operationType="US TAX",
+                sum="1.0",
+                asset="CAD",
+                comment="TY2024 US TAX recalculation for MAPLE.TMX",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        refunds = [(e.symbol, e.country) for r in reports for e in r.dividend_events if e.gross_amount == 0]
+        assert refunds == [("US_TAX_RECALC", "US")]
+
     def test_correction_naming_no_paper_stops_unless_it_is_us_tax(self, tmp_path, stable_nbp_rate):
         txns = [
             _txn(

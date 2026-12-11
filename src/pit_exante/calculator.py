@@ -357,7 +357,7 @@ def _handle_corporate_action(
 ) -> None:
     """Apply a reverse split: old shares removed, new ones added, the fraction paid in cash.
 
-    The cash leg uses the NBP rate of its own payout date, as the tax service's statement does (ADR-0005).
+    The cash leg uses the NBP rate of its own payout date, as the tax service's statement does.
     """
     assert t.symbol_id is not None
 
@@ -446,6 +446,14 @@ def _tax_correction(
     )
 
 
+def _paper_tax_correction(
+    t: Transaction, symbol: str, country: str, nbp_rate: Decimal, tax_years: dict[str, int]
+) -> DividendEvent:
+    if t.operation_type == "US TAX":
+        return _tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years)
+    return _tax_correction(t, symbol, country, nbp_rate, tax_years)
+
+
 def _handle_tax_withheld(
     t: Transaction,
     dividend_events: list[DividendEvent],
@@ -513,10 +521,7 @@ def _handle_tax_withheld(
             raise UnknownCountryError(
                 f"{t.currency} tax correction for {symbol} on {tx_date.isoformat()} (account={t.account_id})"
             )
-        if us_tax:
-            dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
-        else:
-            dividend_events.append(_tax_correction(t, symbol, country, nbp_rate, tax_years))
+        dividend_events.append(_paper_tax_correction(t, symbol, country, nbp_rate, tax_years))
         return
 
     sign_amount = tax_amount if t.sum < 0 else -tax_amount
@@ -593,7 +598,9 @@ def _handle_tax_withheld(
         tax_to_dividend_map[t.uuid] = parent_div
         return
 
-    dividend_events.append(_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years))
+    dividend_events.append(
+        _paper_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years)
+    )
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
