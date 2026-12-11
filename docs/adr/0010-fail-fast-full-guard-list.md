@@ -34,12 +34,13 @@ strażników.
 
 **Wszystkie anomalie podatkowe → wyjątek (`ValueError` lub jego podklasa;
 instrument bez metadanych daje `UnknownInstrumentError`, podklasę
-`KeyError`) z czytelnym hintem, co sprawdzić.**
+`KeyError`; kurs NBP, którego nie da się ustalić — `RuntimeError` albo
+`HTTPError`) z czytelnym hintem, co sprawdzić.**
 
 | Anomalia | Test |
 |---|---|
 | Zwrot podatku u źródła większy niż pobrany podatek | `TestOverRefund` |
-| Zwrot dotyczący dywidendy z wcześniejszego roku (także wskazanego komentarzem), który sięga odliczonej części podatku (ADR-0006); dodatkowe pobranie albo cofnięcie zwrotu powiązane z dywidendą z wcześniejszego roku | `TestRefundCrossYear` |
+| Zwrot dotyczący dywidendy z wcześniejszego roku (także wskazanego komentarzem), który sięga odliczonej części podatku albo nie ma na rachunku dywidendy wskazanego roku (ADR-0006); dodatkowe pobranie albo cofnięcie zwrotu powiązane z dywidendą z wcześniejszego roku | `TestRefundCrossYear` |
 | Dywidenda, sprzedaż albo korekta podatku bez dywidendy papieru z nieznanego kraju; kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
 | Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
 | Instrument bez metadanych i bez override'u, nieznany `symbolType`, w tym opcje, futures i obligacje | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises`, `test_types_without_a_rule_of_their_own_raise` |

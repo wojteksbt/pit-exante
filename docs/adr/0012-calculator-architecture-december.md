@@ -61,7 +61,7 @@ Każdy z indeksów obsługuje **inną strategię łączenia** TAX → DIVIDEND:
   symbol+data są w komentarzu. Lookup `O(1)` po kluczu.
 - `dividend_txns_by_symbol: dict[symbol, [(timestamp, DividendEvent)]]`
   — używany przez `_match_tax_by_timestamp` do dopasowania w oknie
-  czasowym ±60s (lub ±120s dla US TAX). Zachowuje timestamp w ms,
+  czasowym ±60s (lub ±120s dla wiersza powiązanego komentarzem). Zachowuje timestamp w ms,
   żeby wybrać najbliższy event.
 - `tax_to_dividend_map: dict[tax_uuid, (DividendEvent, kurs, czy_zwrot)]`
   — chain following; kurs to kurs NBP, po którym przeliczono wiersz

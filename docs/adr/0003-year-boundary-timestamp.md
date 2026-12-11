@@ -24,7 +24,7 @@ postawienia do dyspozycji (timestamp).
 
 Status quo (już zaimplementowane przed ADR):
 
-- **DIVIDEND, TAX, US TAX** → `_timestamp_date(t)` (timestamp w strefie polskiej CET)
+- **DIVIDEND, TAX, US TAX** → `_timestamp_date(t)` (timestamp w strefie Europe/Warsaw, CET albo CEST)
 - **TRADE (sell, buy)** → data wykonania zlecenia, czyli valueDate wiersza
   COMMISSION tego zlecenia (T+0); zlecenie bez prowizji → valueDate
   transakcji (data rozliczenia)
