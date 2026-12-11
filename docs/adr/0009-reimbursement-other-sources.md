@@ -56,7 +56,7 @@ Implementacja:
 
 - **Zerowe ryzyko underpayment** dla REIMBURSEMENT — eksplicytny case w klasyfikatorze + obowiązkowa sekcja w raporcie.
 - **Filing implication:** użytkownik, który dotąd nie składał PIT-36, w roku z REIMBURSEMENT musi dodatkowo złożyć **PIT-36** (sekcja D wiersz "Inne źródła"). Nowy formularz: ~10 min w e-Urząd Skarbowy, dane osobowe auto-fill, wiersz inne źródła wpisuje samodzielnie. Numeracja pozycji zależy od wariantu formularza za rok deklarowany — instrukcja kalkulatora celowo nie wpisuje numerów, żeby raport nie zardzewiał przy nowych wariantach.
-- **Tax impact:** podatek od inne źródła = `12%`/`32%` × przychód × (po pomniejszeniu kwotą wolną od podatku, jeśli to jedyne dochody na skali). Dla niskich kwot REIMBURSEMENT i braku innych dochodów na skali → realny podatek 0 PLN (kwota wolna pokrywa). Dla wyższych kwot lub posiadania innych dochodów na skali — sumują się.
+- **Tax impact:** podatek od innych źródeł = `12%`/`32%` × przychód × (po pomniejszeniu kwotą wolną od podatku, jeśli to jedyne dochody na skali). Dla niskich kwot REIMBURSEMENT i braku innych dochodów na skali → realny podatek 0 PLN (kwota wolna pokrywa). Dla wyższych kwot lub posiadania innych dochodów na skali — sumują się.
 - **PIT-38 za rok pierwotnej transakcji NIE jest modyfikowane** — strata z pierwotnej (błędnej) transakcji pozostaje zaksięgowana. Brak retroaktywnej korekty.
 - **Reguła skaluje się** do kolejnych zwrotów: te same case'y w przyszłości pójdą tym samym torem.
 - **Test coverage:** `tests/test_reimbursement.py`, `tests/test_classifier.py::test_reimbursement`.

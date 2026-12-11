@@ -607,7 +607,7 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append("    dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy")
     lines.append("    PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.")
     lines.append(f"    Jeśli {_fmt(total).strip()} PLN to Twoje jedyne dochody na skali →")
-    lines.append("    podatek od inne źródła = 0 PLN (pełne pokrycie kwotą wolną).")
+    lines.append("    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).")
     lines.append("    Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,")
     lines.append("    inne źródła z innych płatników) — sumują się i wpływają na próg.")
     lines.append("")

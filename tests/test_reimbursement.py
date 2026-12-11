@@ -143,6 +143,7 @@ class TestReimbursementReporting:
         assert "PIT-36 sekcja D" in text
         assert "100,00" in text
         assert "kwota wolna" in text.lower()
+        assert "podatek od innych źródeł = 0 PLN" in text
         assert "docs/adr/0009" in text
 
     def test_pit36_csv_contains_reimbursement_row(self, tmp_path, stable_nbp_rate):
