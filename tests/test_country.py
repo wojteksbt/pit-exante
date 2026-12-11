@@ -193,3 +193,12 @@ class TestIsBelowUpoThreshold:
         ]
         # Average 14.5% < 15% → no cap branch
         assert is_below_upo_threshold("US", events) is True
+
+    def test_rate_is_checked_in_each_currency_separately(self):
+        from pit_exante.country import is_below_upo_threshold
+
+        events = [
+            self._ev("540.00", "75.60", currency="CAD"),
+            self._ev("220.00", "37.40", currency="USD"),
+        ]
+        assert is_below_upo_threshold("CA", events) is False

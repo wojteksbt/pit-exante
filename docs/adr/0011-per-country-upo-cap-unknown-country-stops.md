@@ -32,9 +32,10 @@ alternatywę limitu 19%.
 - **Per-country cap** — `dividends_by_country` w `YearReport` agreguje
   dywidendy per ISO country code, cap apply'owany per-country.
   Zaimplementowane w `calculator._aggregate_by_year`.
-- **Tolerance 0.1pp** — gdy efektywna stawka WHT ≤ UPO + 0.1 percentage
-  points, traktujemy jako "WHT pobrany na poziomie UPO" i odliczamy pełen
-  WHT. Powyżej tej tolerancji apply'ujemy cap (UPO × dochód).
+- **Tolerance 0.1pp** — gdy efektywna stawka WHT, liczona w każdej walucie
+  osobno, ≤ UPO + 0.1 percentage points, traktujemy jako "WHT pobrany na
+  poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji apply'ujemy
+  cap (UPO × dochód).
 - **Kraj bez wpisu w `_COUNTRY_UPO_RATE` → `UnknownCountryError`** (ADR-0010).
   Kraj bez umowy dostaje wpis jawnie (stawka 19%), żeby brak wpisu nie
   oznaczał po cichu „brak umowy”.
