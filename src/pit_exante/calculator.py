@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from collections import defaultdict
 from collections.abc import Callable
@@ -28,7 +27,9 @@ from .models import (
     UnknownCurrencyError,
     UnknownInstrumentError,
     YearReport,
+    main_account,
     pit38_tax_due,
+    read_json,
     to_pln,
 )
 from .nbp import get_rate, save_cache_if_dirty
@@ -37,6 +38,15 @@ from .symbol_metadata import classify as classify_kind
 
 # Stands in for the paper of a US tax recalculation booked without a dividend; not an instrument.
 _US_TAX_RECALC = "US_TAX_RECALC"
+
+_OVER_REFUND_NEXT_STEP = (
+    "Compare the rows with the broker's statement before filing: the refund may belong to another dividend "
+    "of the paper, or Exante refunded more than it withheld."
+)
+_UNLINKED_TAX_ROW_NEXT_STEP = (
+    "Find in the broker's statement which dividend it belongs to, book it by hand and take the row out "
+    "of the transactions file."
+)
 
 
 def _load_kind_lookup(
@@ -57,11 +67,11 @@ def _load_kind_lookup(
 
     symbols: dict = {}
     if symbols_path.exists():
-        symbols = json.loads(symbols_path.read_text())
+        symbols = read_json(symbols_path)
 
     overrides: dict = {}
     if overrides_path.exists():
-        raw = json.loads(overrides_path.read_text())
+        raw = read_json(overrides_path)
         overrides = {k: v for k, v in raw.items() if not k.startswith("_")}
 
     return symbols, overrides
@@ -80,13 +90,6 @@ def _classify_event_kind(
     if event.event_type == "reimbursement":
         return InstrumentKind.OTHER_SOURCES
     return classify_kind(event.symbol, symbols, overrides)
-
-
-def _normalize_account(account_id: str) -> str:
-    parts = account_id.rsplit(".", 1)
-    if len(parts) == 2 and parts[1].isdigit():
-        return parts[0]
-    return account_id
 
 
 def _effective_date(t: Transaction) -> date:
@@ -221,7 +224,7 @@ def _handle_trade(
     assert t.symbol_id is not None
     assert t.transaction_price is not None
     currency = _require_currency(t)
-    account = _normalize_account(t.account_id)
+    account = main_account(t.account_id)
     tx_date = orders.trade_date(t)
     commission = orders.commission_of(t)
     nbp_rate = get_rate(currency, tx_date)
@@ -306,6 +309,10 @@ def _is_share_leg(t: Transaction) -> bool:
 
 
 _CASH_PAIRING_DAYS = 7
+_CORPORATE_ACTION_NEXT_STEP = (
+    "Check the corporate action in the broker's statement; _corporate_action_events in calculator.py "
+    "needs a rule for this layout."
+)
 
 
 def _corporate_action_events(transactions: list[Transaction]) -> dict[str, list[Transaction]]:
@@ -332,7 +339,7 @@ def _corporate_action_events(transactions: list[Transaction]) -> dict[str, list[
             if sum(r.sum < 0 for r in legs) > 1 or sum(r.sum > 0 for r in legs) > 1:
                 raise ValueError(
                     f"Corporate actions on {symbol} ({day.isoformat()}): more than one removal or addition "
-                    f"of shares on one day, so they cannot be paired."
+                    f"of shares on one day, so they cannot be paired. {_CORPORATE_ACTION_NEXT_STEP}"
                 )
         for c in cash_rows:
             day = _effective_date(c)
@@ -340,7 +347,7 @@ def _corporate_action_events(transactions: list[Transaction]) -> dict[str, list[
             if len(near) != 1 or any(not _is_share_leg(r) for r in share_days[near[0]]):
                 raise ValueError(
                     f"Corporate action cash {c.sum} {c.asset} on {symbol} ({day.isoformat()}) cannot be paired "
-                    f"with one share event of the {_CASH_PAIRING_DAYS} days before it."
+                    f"with one share event of the {_CASH_PAIRING_DAYS} days before it. {_CORPORATE_ACTION_NEXT_STEP}"
                 )
             share_days[near[0]].append(c)
         for legs in share_days.values():
@@ -386,7 +393,7 @@ def _handle_corporate_action(
         )
 
     removal_date = _effective_date(removal)
-    fifo_acct_removal = _normalize_account(removal.account_id)
+    fifo_acct_removal = main_account(removal.account_id)
     currency = _require_currency(removal)
     nbp_rate = get_rate(currency, removal_date)
     cash_amount = Decimal(str(fractional_cash.sum)) if fractional_cash else None
@@ -481,7 +488,7 @@ def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[Year
                 raise ValueError(
                     f"Over-refund detected: refund {t.sum} {t.currency} (uuid={t.uuid}) received "
                     f"{refund.received.isoformat()}, with the earlier refunds of the same tax, exceeds the tax "
-                    f"withheld on {refund.what}. Possible Exante data error — investigate."
+                    f"withheld on {refund.what}. {_OVER_REFUND_NEXT_STEP}"
                 )
         if not refund.dividends:
             raise _deducted_tax_refunded(refund)
@@ -599,19 +606,19 @@ def _handle_tax_withheld(
             tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
         return
 
+    unlinked = f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to no dividend"
+    if t.parent_uuid:
+        unlinked += f" (its parent {t.parent_uuid} is no dividend in the transactions file)"
     if not t.comment:
-        raise ValueError(
-            f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) "
-            f"links to no dividend and has no comment naming one."
-        )
+        raise ValueError(f"{unlinked} and has no comment naming one. {_UNLINKED_TAX_ROW_NEXT_STEP}")
 
     us_tax = t.operation_type == "US TAX"
     symbol = _parse_dividend_symbol_from_comment(t.comment)
     if not symbol:
         if not us_tax:
             raise ValueError(
-                f"{t.operation_type} {t.sum} {t.currency} on {tx_date.isoformat()} (uuid={t.uuid}) links to "
-                f"no dividend and its comment names no paper, so the country that took the tax is unknown."
+                f"{unlinked} and its comment names no paper, so the country that took the tax is unknown. "
+                f"{_UNLINKED_TAX_ROW_NEXT_STEP}"
             )
         dividend_events.append(_tax_correction(t, _US_TAX_RECALC, "US", nbp_rate, tax_years))
         return
@@ -628,7 +635,7 @@ def _handle_tax_withheld(
     earlier = [
         (ts, ev)
         for ts, ev in dividend_txns_by_symbol.get(symbol, [])
-        if _normalize_account(ev.account_id) == _normalize_account(t.account_id)
+        if main_account(ev.account_id) == main_account(t.account_id)
         and ev.gross_amount > 0
         and ts < t.timestamp
     ]
@@ -664,7 +671,7 @@ def _handle_tax_withheld(
         if not matching_divs:
             raise ValueError(
                 f"Additional withholding {t.sum} {t.currency} for {symbol} on {tx_date.isoformat()} "
-                f"(uuid={t.uuid}) matches no dividend paid that day."
+                f"(uuid={t.uuid}) matches no dividend paid that day. {_UNLINKED_TAX_ROW_NEXT_STEP}"
             )
         div = matching_divs[0]
         div.tax_withheld += tax_amount
@@ -701,7 +708,7 @@ def _handle_tax_withheld(
                 f"{parent_div.date.isoformat()}. "
                 f"parent.tax_withheld would become "
                 f"{parent_div.tax_withheld}. "
-                f"Possible Exante data error — investigate."
+                f"{_OVER_REFUND_NEXT_STEP}"
             )
         tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate, True)
         return
@@ -777,7 +784,7 @@ def calculate(
     orders = _Orders.index(transactions)
     symbols, overrides = _load_kind_lookup(Path(transactions_path), symbols_path, overrides_path)
     tax_years_path = tax_years_path or Path(transactions_path).parent / "tax_years.json"
-    tax_years: dict[str, int] = json.loads(tax_years_path.read_text()) if tax_years_path.exists() else {}
+    tax_years: dict[str, int] = read_json(tax_years_path) if tax_years_path.exists() else {}
     isin_by_symbol = {sid: (meta.get("identifiers") or {}).get("ISIN") for sid, meta in symbols.items()}
 
     def country_of(symbol: str, currency: str | None) -> str:
@@ -881,7 +888,7 @@ def calculate(
                 assert t.symbol_id is not None
                 assert t.comment is not None
                 tx_date = _effective_date(t)
-                fifo_acct = _normalize_account(t.account_id)
+                fifo_acct = main_account(t.account_id)
 
                 key = (t.symbol_id, tx_date.isoformat())
                 split_txns = stock_splits.get(key, [t])
@@ -966,7 +973,7 @@ def calculate(
             raise ValueError(
                 f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
-                f"so there is no dividend to deduct it from."
+                f"so there is no dividend to deduct it from. {_UNLINKED_TAX_ROW_NEXT_STEP}"
             )
 
     save_cache_if_dirty()
@@ -976,7 +983,7 @@ def calculate(
             raise ValueError(
                 f"Over-refund detected: refunds of the tax withheld on the {div.symbol} dividend of "
                 f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
-                f"{div.tax_withheld} {div.currency}. Possible Exante data error — investigate."
+                f"{div.tax_withheld} {div.currency}. {_OVER_REFUND_NEXT_STEP}"
             )
 
     for event in tax_events:
@@ -1016,21 +1023,14 @@ def calculate(
                 f"security sale {event.symbol} on {event.date.isoformat()}",
             )
 
-    # CFD net presentation: broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3)
-    # reports derivatives net because the client never acquires the underlying;
-    # gross overstates both sides. Each closed cycle becomes income = max(0, P&L),
-    # cost = max(0, -P&L). Rollover events are already single-sided so this is
-    # a no-op for them.
+    # The broker's PIT-8C wiersz 3 (art. 30b ust. 2 pkt 3) reports derivatives net
+    # because the client never acquires the underlying; gross overstates both sides.
+    # Opening and closing legs are converted at different days' rates, so the P&L
+    # in PLN and in the original currency can differ in sign.
     for event in tax_events:
-        if event.kind != InstrumentKind.DERIVATIVE:
-            continue
-        pl = event.income_pln - event.cost_pln
-        if pl >= 0:
-            event.income_pln = pl
-            event.cost_pln = Decimal("0")
-        else:
-            event.income_pln = Decimal("0")
-            event.cost_pln = -pl
+        if event.kind == InstrumentKind.DERIVATIVE:
+            event.income_pln, event.cost_pln = _net(event.income_pln, event.cost_pln)
+            event.income_original, event.cost_original = _net(event.income_original, event.cost_original)
 
     reports = _aggregate_by_year(
         tax_events,
@@ -1044,6 +1044,11 @@ def calculate(
         report.stock_short_sales = [s for s in stock_short_sales if s.date.year == report.year]
 
     return reports, fifo.get_positions()
+
+
+def _net(income: Decimal, cost: Decimal) -> tuple[Decimal, Decimal]:
+    pl = income - cost
+    return (pl, Decimal("0")) if pl >= 0 else (Decimal("0"), -pl)
 
 
 def _rollover_event(t: Transaction, category: TaxCategory) -> TaxEvent:

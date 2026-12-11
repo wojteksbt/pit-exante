@@ -222,7 +222,9 @@ class TestFifoUnderflow:
 
     def test_sell_empty_queue_raises(self):
         fifo = FifoEngine()
-        with pytest.raises(ValueError, match="FIFO underflow"):
+        with pytest.raises(
+            ValueError, match="FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade"
+        ):
             fifo.sell(
                 "A",
                 "STOCK",
@@ -291,7 +293,7 @@ class TestStockSplit:
         assert old == 3
 
     def test_parse_split_invalid_raises(self):
-        with pytest.raises(ValueError, match="Cannot parse"):
+        with pytest.raises(ValueError, match="Cannot parse.*FifoEngine.parse_split_ratio"):
             FifoEngine.parse_split_ratio("no ratio here")
 
 
@@ -334,7 +336,9 @@ class TestShortPosition:
             "A", "FX", date(2020, 1, 1), Decimal("5"), Decimal("1.10"), "USD", Decimal("0"), Decimal("4.0")
         )
 
-        with pytest.raises(ValueError, match="Short FIFO underflow"):
+        with pytest.raises(
+            ValueError, match="Short FIFO underflow.*EXANTE_SUBACCOUNTS.*pit-exante-download.*_handle_trade"
+        ):
             fifo.buy_to_close(
                 "A",
                 "FX",

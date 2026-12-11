@@ -5,8 +5,10 @@ import time
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+from .models import read_json
 
 _NBP_API = "https://api.nbp.pl/api/exchangerates/rates/a/{currency}/{date}/?format=json"
 
@@ -22,6 +24,10 @@ _RETRY_DELAYS_S = (1, 2, 4)
 
 # PLN is handled by an early-return in get_rate (rate=1, no API call).
 _VALID_NBP_CURRENCIES = frozenset({"USD", "EUR", "CAD", "SEK"})
+
+_API_CHANGED_NEXT_STEP = (
+    "Run again; if it repeats, the NBP API has changed and _fetch_from_api in nbp.py needs updating."
+)
 
 _cache: dict[str, str] = {}
 _cache_loaded: bool = False
@@ -44,8 +50,7 @@ def _load_cache() -> None:
         return
     _cache_loaded = True
     if _CACHE_PATH is not None and _CACHE_PATH.exists():
-        with open(_CACHE_PATH) as f:
-            _cache = json.load(f)
+        _cache = read_json(_CACHE_PATH)
 
 
 def _save_cache() -> None:
@@ -84,10 +89,12 @@ def _fetch_from_api(currency: str, d: date) -> Decimal | None:
                 if rate_entry["effectiveDate"] != d.isoformat():
                     raise RuntimeError(
                         f"NBP returned rate for {rate_entry['effectiveDate']}, "
-                        f"asked {d.isoformat()} ({currency})"
+                        f"asked {d.isoformat()} ({currency}). {_API_CHANGED_NEXT_STEP}"
                     )
                 if data.get("code", "").upper() != currency.upper():
-                    raise RuntimeError(f"Currency mismatch: asked {currency}, got {data.get('code')}")
+                    raise RuntimeError(
+                        f"Currency mismatch: asked {currency}, got {data.get('code')}. {_API_CHANGED_NEXT_STEP}"
+                    )
                 return Decimal(str(rate_entry["mid"]))
         except HTTPError as e:
             if e.code == 404:
@@ -95,13 +102,20 @@ def _fetch_from_api(currency: str, d: date) -> Decimal | None:
             if 500 <= e.code < 600:
                 last_err = e
                 continue
-            raise
-        except (TimeoutError, URLError) as e:
+            raise RuntimeError(
+                f"NBP API answered HTTP {e.code} for {currency} {d.isoformat()}. {_API_CHANGED_NEXT_STEP}"
+            ) from e
+        except (ValueError, KeyError, IndexError) as e:
+            raise RuntimeError(
+                f"NBP API answered {currency} {d.isoformat()} without a rate table ({e!r}). {_API_CHANGED_NEXT_STEP}"
+            ) from e
+        except OSError as e:
             last_err = e
             continue
 
     raise RuntimeError(
-        f"NBP API failed after {len(_RETRY_DELAYS_S) + 1} attempts for {currency} {d.isoformat()}: {last_err}"
+        f"NBP API failed after {len(_RETRY_DELAYS_S) + 1} attempts for {currency} {d.isoformat()}: {last_err}. "
+        f"Check the connection to api.nbp.pl and run again."
     )
 
 
@@ -111,7 +125,8 @@ def get_rate(currency: str, transaction_date: date) -> Decimal:
         return Decimal("1")
     if cur not in _VALID_NBP_CURRENCIES:
         raise ValueError(
-            f"Unsupported currency {currency!r}; expected one of {sorted(_VALID_NBP_CURRENCIES)} or PLN"
+            f"Unsupported currency {currency!r}; expected one of {sorted(_VALID_NBP_CURRENCIES)} or PLN. "
+            f"If NBP table A publishes it, add it to _VALID_NBP_CURRENCIES in nbp.py and BARE_CURRENCIES in models.py."
         )
 
     _load_cache()
@@ -129,7 +144,10 @@ def get_rate(currency: str, transaction_date: date) -> Decimal:
     d = transaction_date - timedelta(days=1)
     for i in range(_MAX_FALLBACK_DAYS):
         if d.year < _NBP_ARCHIVE_START_YEAR:
-            raise RuntimeError(f"Date {d} before NBP archive (started {_NBP_ARCHIVE_START_YEAR})")
+            raise RuntimeError(
+                f"Date {d} before NBP archive (started {_NBP_ARCHIVE_START_YEAR}). "
+                f"Check the transaction's date in the transactions file."
+            )
         # First iteration (i=0) is already covered by primary_key check above.
         if i > 0:
             step_key = f"{cur}_{d.isoformat()}"
@@ -146,7 +164,8 @@ def get_rate(currency: str, transaction_date: date) -> Decimal:
         d -= timedelta(days=1)
 
     raise RuntimeError(
-        f"No NBP rate within {_MAX_FALLBACK_DAYS} days back from {transaction_date} for {currency}"
+        f"No NBP rate within {_MAX_FALLBACK_DAYS} days back from {transaction_date} for {currency}. "
+        f"Check that NBP table A published {currency} then and that the transaction's date is right."
     )
 
 

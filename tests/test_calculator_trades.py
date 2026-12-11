@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -10,7 +11,7 @@ import pytest
 from pit_exante import calculator
 from pit_exante.country import UnknownCountryError
 from pit_exante.models import InstrumentKind, Transaction, UnknownCurrencyError, YearReport
-from pit_exante.report import generate_positions_report, generate_year_report
+from pit_exante.report import generate_csv, generate_positions_report, generate_year_report
 
 RATE = Decimal("4.0")
 SYMBOLS = {
@@ -190,3 +191,59 @@ class TestCountryFromIsin:
 
         with pytest.raises(UnknownCountryError, match="'LU'"):
             x.run(tmp_path)
+
+
+class TestCsvRows:
+    @staticmethod
+    def _rows(reports: list[YearReport], tmp_path: Path) -> list[dict[str, str]]:
+        path = tmp_path / "pit_all.csv"
+        generate_csv(reports, path)
+        with path.open(encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+
+    @staticmethod
+    def _amounts(row: dict[str, str]) -> tuple[str, str, str, str]:
+        return row["Przychód oryg."], row["Koszt oryg."], row["Przychód PLN"], row["Koszt PLN"]
+
+    def test_cfd_row_is_net_in_the_original_currency_as_in_pln(self, tmp_path):
+        x = _Export()
+        x.trade(date(2025, 5, 5), "ACME.US", "10", "100", None)
+        x.trade(date(2025, 5, 6), "ACME.US", "-10", "60", "-400")
+
+        (row,) = self._rows(x.run(tmp_path), tmp_path)
+
+        assert self._amounts(row) == ("0.00", "400.00", "0.00", "1600.00")
+
+    def test_cfd_row_nets_each_currency_on_its_own(self, tmp_path, monkeypatch):
+        rates = {date(2025, 5, 5): Decimal("5.0"), date(2025, 5, 6): Decimal("4.0")}
+        monkeypatch.setattr(calculator, "get_rate", lambda currency, d: rates[d])
+        x = _Export()
+        x.trade(date(2025, 5, 5), "ACME.US", "10", "50", None)
+        x.trade(date(2025, 5, 6), "ACME.US", "-10", "60", "100")
+
+        (row,) = self._rows(x.run(tmp_path), tmp_path)
+
+        assert self._amounts(row) == ("100.00", "0.00", "0.00", "100.00")
+
+    def test_security_row_stays_gross(self, tmp_path):
+        x = _Export()
+        x.trade(date(2025, 5, 5), "ACME.NYSE", "10", "50", "-500")
+        x.trade(date(2025, 5, 6), "ACME.NYSE", "-10", "60", "600")
+
+        (row,) = self._rows(x.run(tmp_path), tmp_path)
+
+        assert self._amounts(row) == ("600.00", "500.00", "2400.00", "2000.00")
+
+    def test_every_row_names_the_main_account(self, tmp_path):
+        x = _Export()
+        x.trade(date(2025, 5, 5), "ACME.NYSE", "10", "50", "-500")
+        x.trade(date(2025, 5, 6), "ACME.NYSE", "-10", "60", "600")
+        x.row(datetime(2025, 5, 7, 12, tzinfo=UTC), "SPECIAL FEE", "USD", "-5")
+        x.row(datetime(2025, 5, 8, 12, tzinfo=UTC), "ROLLOVER", "USD", "-2", symbolId="ACME.US")
+        x.row(datetime(2025, 5, 9, 12, tzinfo=UTC), "DIVIDEND", "USD", "10", symbolId="ACME.NYSE")
+        x.row(datetime(2025, 5, 10, 12, tzinfo=UTC), "REIMBURSEMENT", "USD", "3")
+
+        rows = self._rows(x.run(tmp_path), tmp_path)
+
+        assert {r["Typ"] for r in rows} == {"sell", "fee", "rollover_cost", "dividend", "reimbursement"}
+        assert {r["Konto"] for r in rows} == {"ABC1234"}

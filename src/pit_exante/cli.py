@@ -6,7 +6,12 @@ from pathlib import Path
 
 from . import nbp
 from .calculator import calculate
+from .models import UnknownInstrumentError
 from .report import write_reports
+
+# The types the calculator's stops are raised as. A bug raising one of them loses its traceback too,
+# hence --traceback.
+_STOPS = (ValueError, RuntimeError, UnknownInstrumentError, OSError)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -44,6 +49,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Generate report for a specific year only",
     )
+    parser.add_argument(
+        "--traceback",
+        action="store_true",
+        help="When the calculator stops, show the Python traceback instead of the message alone",
+    )
     return parser
 
 
@@ -59,12 +69,19 @@ def main(argv: list[str] | None = None) -> None:
     nbp.use_cache(Path(args.nbp_cache) if args.nbp_cache else data_dir / "nbp_cache.json")
 
     print(f"Loading transactions from {transactions_path}...")
-    reports, positions = calculate(
-        transactions_path,
-        symbols_path=Path(args.symbols) if args.symbols else None,
-        overrides_path=Path(args.overrides) if args.overrides else None,
-        tax_years_path=Path(args.tax_years) if args.tax_years else None,
-    )
+    try:
+        reports, positions = calculate(
+            transactions_path,
+            symbols_path=Path(args.symbols) if args.symbols else None,
+            overrides_path=Path(args.overrides) if args.overrides else None,
+            tax_years_path=Path(args.tax_years) if args.tax_years else None,
+        )
+    except _STOPS as e:
+        if args.traceback:
+            raise
+        print(f"\nStopped, no report written:\n{e}", file=sys.stderr)
+        print("Run again with --traceback to see where in the code it stopped.", file=sys.stderr)
+        sys.exit(1)
 
     all_reports = reports
     if args.year:

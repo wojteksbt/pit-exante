@@ -137,7 +137,9 @@ class TestOverRefund:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
-        with pytest.raises(ValueError, match="Over-refund detected"):
+        with pytest.raises(
+            ValueError, match="Over-refund detected.*Compare the rows with the broker's statement"
+        ):
             calculator.calculate(path)
 
     @pytest.mark.parametrize(
@@ -228,9 +230,8 @@ class TestUnknownCountry:
         for table in ("_EXCHANGE_COUNTRY", "_COUNTRY_UPO_RATE", "COUNTRY_FULL_NAME"):
             assert table in msg
 
-    def test_sale_unknown_exchange_raises_before_any_file_is_written(self, tmp_path, stable_nbp_rate):
+    def test_sale_unknown_exchange_stops_before_any_file_is_written(self, tmp_path, stable_nbp_rate, capsys):
         from pit_exante import cli
-        from pit_exante.country import UnknownCountryError
 
         ts_2023 = TS_2024_01_15 - 365 * 86_400_000
         ts_sell = TS_2024_01_15 + 86_400_000
@@ -294,9 +295,11 @@ class TestUnknownCountry:
         for name in ("pit_2023.txt", "pit_2024.txt", "pit_all.csv"):
             (out / name).write_text("STALE")
 
-        with pytest.raises(UnknownCountryError, match="SAP.XETRA"):
+        with pytest.raises(SystemExit) as stop:
             cli.main(["--transactions", str(path), "--output", str(out)])
 
+        assert stop.value.code == 1
+        assert "Unknown country for security sale SAP.XETRA" in capsys.readouterr().err
         assert {f.name: f.read_text() for f in out.iterdir()} == {
             "pit_2023.txt": "STALE",
             "pit_2024.txt": "STALE",
@@ -762,7 +765,7 @@ class TestUnknownInstrumentRaises:
         ]
         # No symbol_overrides written → empty dict
         path = _write_run(tmp_path, txns, symbol_overrides={})
-        with pytest.raises(ValueError, match="Unknown instrument"):
+        with pytest.raises(ValueError, match=r"Unknown instrument .*\(Symbol 'UNKNOWN.SYM' not in metadata"):
             calculator.calculate(path)
 
 
@@ -1092,7 +1095,9 @@ class TestRowsTheCalculatorCannotPlaceStop:
             self._corporate_action("ca-in", 4, "REV.NYSE", "REV.NYSE", "2.0", price="40.00"),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"REV.NYSE": "STOCK"})
-        with pytest.raises(ValueError, match=f"REV.NYSE .*{message}"):
+        with pytest.raises(
+            ValueError, match=f"REV.NYSE .*{message}.*Check REV.NYSE in the broker's statement"
+        ):
             calculator.calculate(path)
 
     def test_tax_row_with_unknown_parent_and_no_comment_stops(self, tmp_path, stable_nbp_rate):
@@ -1100,7 +1105,10 @@ class TestRowsTheCalculatorCannotPlaceStop:
             _txn(uuid="tax1", operationType="TAX", sum="-3.0", asset="USD", parentUuid="no-such-dividend")
         ]
         path = _write_run(tmp_path, txns)
-        with pytest.raises(ValueError, match="tax1.*links to no dividend"):
+        with pytest.raises(
+            ValueError,
+            match="tax1.*links to no dividend \\(its parent no-such-dividend is no dividend.*take the row out",
+        ):
             calculator.calculate(path)
 
     def test_additional_us_withholding_without_a_dividend_that_day_stops(self, tmp_path, stable_nbp_rate):
@@ -1120,7 +1128,9 @@ class TestRowsTheCalculatorCannotPlaceStop:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
-        with pytest.raises(ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend"):
+        with pytest.raises(
+            ValueError, match="AAPL.NASDAQ on 2024-01-25 .*matches no dividend.*take the row out"
+        ):
             calculator.calculate(path)
 
     def test_tax_row_of_a_paper_with_no_dividend_within_a_minute_stops(self, tmp_path, stable_nbp_rate):
@@ -1140,7 +1150,7 @@ class TestRowsTheCalculatorCannotPlaceStop:
             ),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
-        with pytest.raises(ValueError, match="tax3.*matches no dividend of AAPL.NASDAQ"):
+        with pytest.raises(ValueError, match="tax3.*matches no dividend of AAPL.NASDAQ.*take the row out"):
             calculator.calculate(path)
 
     def test_tax_row_without_a_settlement_currency_stops(self, tmp_path, monkeypatch):
@@ -1412,7 +1422,7 @@ class TestTaxCorrectionWithoutADividend:
             )
         ]
         path = _write_run(tmp_path, txns)
-        with pytest.raises(ValueError, match="tax-x.*names no paper"):
+        with pytest.raises(ValueError, match="tax-x.*names no paper.*take the row out"):
             calculator.calculate(path)
 
 
@@ -1489,7 +1499,7 @@ class TestCorporateActionPairing:
             _ca("cash", 7, start + 3 * DAY_MS, "2024-04-27", "USD", "11.0"),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
-        with pytest.raises(ValueError, match="cannot be paired"):
+        with pytest.raises(ValueError, match="cannot be paired.*_corporate_action_events"):
             calculator.calculate(path)
 
     def test_two_removals_of_shares_on_one_day_stop(self, tmp_path, stable_nbp_rate):
@@ -1500,7 +1510,7 @@ class TestCorporateActionPairing:
             _ca("x-in", 5, day, "2024-04-24", "SPLIT.NYSE", "50.0", price="20.00"),
         ]
         path = _write_run(tmp_path, txns, symbol_overrides={"SPLIT.NYSE": "STOCK"})
-        with pytest.raises(ValueError, match="cannot be paired"):
+        with pytest.raises(ValueError, match="more than one removal.*_corporate_action_events"):
             calculator.calculate(path)
 
 

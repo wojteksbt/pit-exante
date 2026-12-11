@@ -6,7 +6,17 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .country import COUNTRY_FULL_NAME, upo_rate
-from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, full_zloty, pit38_base, pit38_tax_due
+from .models import (
+    TAX_RATE,
+    FifoLot,
+    ShortSale,
+    TaxEvent,
+    YearReport,
+    full_zloty,
+    main_account,
+    pit38_base,
+    pit38_tax_due,
+)
 
 _PIT38_W18_FIRST_YEAR = 2025
 
@@ -896,7 +906,7 @@ def generate_csv(
                     e.date.isoformat(),
                     e.event_type,
                     e.symbol,
-                    e.account_id,
+                    main_account(e.account_id),
                     f"{e.income_original:.2f}",
                     f"{e.cost_original:.2f}",
                     e.currency,
@@ -915,7 +925,7 @@ def generate_csv(
                     e.date.isoformat(),
                     e.event_type,
                     e.symbol,
-                    e.account_id,
+                    main_account(e.account_id),
                     f"{e.income_original:.2f}",
                     f"{e.cost_original:.2f}",
                     e.currency,
@@ -933,7 +943,7 @@ def generate_csv(
                     e.date.isoformat(),
                     "dividend",
                     e.symbol,
-                    e.account_id,
+                    main_account(e.account_id),
                     f"{e.gross_amount:.2f}",
                     f"{e.tax_withheld:.2f}",
                     e.currency,

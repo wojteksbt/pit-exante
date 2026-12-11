@@ -99,6 +99,7 @@ Opcjonalne flagi:
 - `--output output` — katalog docelowy (default `output/`)
 - `--symbols`, `--overrides`, `--nbp-cache` — metadane, ręczne `symbolType` i cache kursów NBP; domyślnie `symbols.json`, `symbol_overrides.json` i `nbp_cache.json` obok pliku transakcji
 - `--tax-years` — rok wybrany dla korekty podatku za inny rok podatkowy (ADR-0013); domyślnie `tax_years.json` obok pliku transakcji
+- `--traceback` — przy zatrzymaniu kalkulatora ślad stosu Pythona zamiast samego komunikatu z następnym krokiem
 
 ### 3. Sprawdź wyniki
 

@@ -96,7 +96,7 @@ class TestFetchValidation:
             "rates": [{"effectiveDate": "2024-12-23", "mid": "4.1234"}],
         }
         with patch("pit_exante.nbp.urlopen", return_value=_mock_response(body)):
-            with pytest.raises(RuntimeError, match="NBP returned rate for 2024-12-23"):
+            with pytest.raises(RuntimeError, match="NBP returned rate for 2024-12-23.*Run again"):
                 _fetch_from_api("USD", date(2024, 12, 24))
 
     def test_currency_code_mismatch_raises(self):
@@ -105,7 +105,7 @@ class TestFetchValidation:
             "rates": [{"effectiveDate": "2024-12-23", "mid": "4.1234"}],
         }
         with patch("pit_exante.nbp.urlopen", return_value=_mock_response(body)):
-            with pytest.raises(RuntimeError, match="Currency mismatch"):
+            with pytest.raises(RuntimeError, match="Currency mismatch.*Run again"):
                 _fetch_from_api("USD", date(2024, 12, 23))
 
     def test_valid_response_returns_rate(self):
@@ -122,7 +122,9 @@ class TestNbpApiAsAuthority:
     """NBP API decides what a business day is (ADR-0007): no holiday calendar, walk back on 404."""
 
     def test_invalid_currency_raises(self):
-        with pytest.raises(ValueError, match="Unsupported currency"):
+        with pytest.raises(
+            ValueError, match="Unsupported currency.*_VALID_NBP_CURRENCIES in nbp.py and BARE_CURRENCIES"
+        ):
             get_rate("XXX", date(2024, 1, 15))
 
     def test_lowercase_invalid_currency_raises(self):
@@ -134,7 +136,7 @@ class TestNbpApiAsAuthority:
         # NBP table A archive starts 2002. Any earlier date should raise
         # before any API call is attempted.
         with patch("pit_exante.nbp.urlopen") as mock_url:
-            with pytest.raises(RuntimeError, match="before NBP archive"):
+            with pytest.raises(RuntimeError, match="before NBP archive.*Check the transaction"):
                 get_rate("USD", date(1990, 1, 1))
             mock_url.assert_not_called()
 
@@ -187,7 +189,7 @@ class TestNbpApiAsAuthority:
 
             with patch("pit_exante.nbp.urlopen", side_effect=always_404):
                 with patch("pit_exante.nbp.time.sleep"):
-                    with pytest.raises(RuntimeError, match="No NBP rate within"):
+                    with pytest.raises(RuntimeError, match="No NBP rate within.*table A"):
                         get_rate("USD", date(2024, 6, 15))
         finally:
             nbp._cache = original_cache
@@ -227,7 +229,7 @@ class TestRetryBackoff:
 
         with patch("pit_exante.nbp.urlopen", side_effect=always_503):
             with patch("pit_exante.nbp.time.sleep"):
-                with pytest.raises(RuntimeError, match="NBP API failed after"):
+                with pytest.raises(RuntimeError, match="NBP API failed after.*api.nbp.pl"):
                     _fetch_from_api("USD", date(2024, 12, 23))
 
     def test_timeout_retries_then_succeeds(self):
@@ -269,7 +271,7 @@ class TestRetryBackoff:
                 assert calls["n"] == 2
 
     def test_4xx_does_not_retry(self):
-        # Non-404 4xx (e.g., 401/429) propagates immediately, no retries.
+        # Non-404 4xx (e.g., 401/429) stops at once, naming the request.
         calls = {"n": 0}
 
         def fake_urlopen(req, timeout=10):
@@ -278,9 +280,27 @@ class TestRetryBackoff:
 
         with patch("pit_exante.nbp.urlopen", side_effect=fake_urlopen):
             with patch("pit_exante.nbp.time.sleep"):
-                with pytest.raises(HTTPError):
+                with pytest.raises(RuntimeError, match="HTTP 401 for USD 2024-12-23.*Run again"):
                     _fetch_from_api("USD", date(2024, 12, 23))
                 assert calls["n"] == 1
+
+    def test_dropped_connection_is_retried(self):
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=10):
+            calls["n"] += 1
+            raise ConnectionResetError("reset")
+
+        with patch("pit_exante.nbp.urlopen", side_effect=fake_urlopen):
+            with patch("pit_exante.nbp.time.sleep"):
+                with pytest.raises(RuntimeError, match="NBP API failed after 4 attempts.*api.nbp.pl"):
+                    _fetch_from_api("USD", date(2024, 12, 23))
+                assert calls["n"] == 4
+
+    def test_answer_without_a_rate_table_stops(self):
+        with patch("pit_exante.nbp.urlopen", return_value=_mock_response({"status": "maintenance"})):
+            with pytest.raises(RuntimeError, match="USD 2024-12-23 without a rate table.*Run again"):
+                _fetch_from_api("USD", date(2024, 12, 23))
 
     def test_404_returns_none_no_retry(self):
         # 404 is a real signal — no retry, return None.
