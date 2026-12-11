@@ -7,7 +7,7 @@
 ## Context
 
 `calculator.py` jest główną orkiestracją: `parse → enrich → classify →
-process per-transaction → aggregate per-year → kind classification`.
+process per-transaction → kind classification → aggregate per-year`.
 Centralna funkcja `calculate(transactions_path)` miała jeden długi
 `match/case` na `TaxCategory`, w którym sam case `TAX_WITHHELD` miał
 kilka poziomów zagnieżdżonych warunków.
@@ -146,8 +146,7 @@ inline.
 ## Consequences
 
 - Nowi maintainerzy muszą zrozumieć role każdego z 4 indeksów przed
-  zmianą `_handle_tax_withheld`. Docstringi w funkcji + ten ADR
-  dokumentują ten kontrakt.
+  zmianą `_handle_tax_withheld`. Ten ADR dokumentuje ten kontrakt.
 - Nowa wartość `TaxCategory` bez case'a zatrzyma kalkulator na
   `assert_never` przy pierwszej transakcji tej kategorii.
 - Helper extraction otwiera drogę do unit-testowania pojedynczych

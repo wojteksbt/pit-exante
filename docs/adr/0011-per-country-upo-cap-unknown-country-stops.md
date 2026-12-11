@@ -7,9 +7,8 @@
 ## Context
 
 Art. 30a ust. 9 ustawy o PIT pozwala odliczyć od polskiego podatku
-zagraniczny WHT, ale "do wysokości podatku obliczonego od tych przychodów"
-— czyli max stawka UPO × dochód. Implementacja tego "do wysokości" wymaga
-trzech decyzji:
+zagraniczny WHT, ale "do wysokości podatku obliczonego od tych przychodów".
+Implementacja tego "do wysokości" wymaga trzech decyzji:
 
 1. **Granularność cap** — per-event (każda dywidenda osobno), per-country
    (suma podatku pobranego w USA limitowana do 15% sumy dochodów z USA), czy
@@ -59,7 +58,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
   Kanadzie) daje to wyższe odliczenie. Odrzucone na razie: kalkulator
   trzyma się linii KIS i praktyki PitFx (limit = stawka UPO); README
   wymienia tę różnicę w znanych ograniczeniach.
-- **Aggregate cap** — suma WHT limitowana do 19% × suma wszystkich
+- **Aggregate cap** — suma WHT limitowana do 15% × suma wszystkich
   dochodów. Odrzucone: zbyt liberalny, nie matches PitFx.
 - **Tolerance 0.0pp** — strict 15% boundary. Odrzucone: quantize artifacts
   generują false positive cap apply (tax_to_deduct PLN różny od WHT

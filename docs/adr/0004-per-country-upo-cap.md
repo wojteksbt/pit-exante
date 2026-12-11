@@ -44,7 +44,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 
 - **Per-event cap** — każda dywidenda osobno. Odrzucone: niezgodne z
   PitFx convention.
-- **Aggregate cap** — suma WHT limitowana do 19% × suma wszystkich
+- **Aggregate cap** — suma WHT limitowana do 15% × suma wszystkich
   dochodów. Odrzucone: zbyt liberalny, nie matches PitFx.
 - **Tolerance 0.0pp** — strict 15% boundary. Odrzucone: quantize artifacts
   generują false positive cap apply (tax_to_deduct PLN różny od WHT
