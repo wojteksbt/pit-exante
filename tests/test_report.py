@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pytest
 
+from pit_exante.models import YearReport
 from pit_exante.report import generate_csv, generate_year_report
 
 ROOT = Path(__file__).parent.parent
@@ -692,7 +694,7 @@ class TestPit38InstructionsNumericalCorrectness:
             section = self._instr_section(text)
             value = self._extract_pln_after_position(section, pos_to_pay)
             assert value is not None, f"Year {year}: poz. {pos_to_pay} not found"
-            expected = r.dividends_tax_to_pay_pln.quantize(Decimal("0.01"))
+            expected = r.dividends_tax_to_pay_pln.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             assert value == expected, (
                 f"Year {year}: poz. {pos_to_pay} shown {value} != dividends_to_pay {expected}"
             )
@@ -703,7 +705,6 @@ class TestPit38InstructionsNumericalCorrectness:
     def test_podatek_do_zaplaty_total_sums_correctly(self, all_year_reports):
         """'POZYCJA N — PODATEK DO ZAPŁATY' is the tax on securities plus the dividend tax to pay."""
         import re
-        from decimal import ROUND_HALF_UP
 
         from pit_exante.models import TAX_RATE
         from pit_exante.report import _pit38_total_to_pay_position
@@ -722,7 +723,7 @@ class TestPit38InstructionsNumericalCorrectness:
             net = (r.papiery_wart_income + r.pochodne_income) - (r.papiery_wart_cost + r.pochodne_cost)
             podstawa = max(Decimal("0"), net).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             podatek_pap = (podstawa * TAX_RATE).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            expected = (podatek_pap + r.dividends_tax_to_pay_pln).quantize(Decimal("0.01"))
+            expected = podatek_pap + r.dividends_tax_to_pay_pln.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             assert shown == expected, f"Year {year}: PODATEK DO ZAPŁATY shown {shown} != computed {expected}"
             verified += 1
         assert verified > 0, "Expected at least one year with PODATEK DO ZAPŁATY summary"
@@ -1366,3 +1367,19 @@ class TestPit38TaxDue:
 
         assert pit38_base(income) == base
         assert pit38_tax_due(income) == tax
+
+
+@pytest.mark.parametrize(("year", "position"), [(2024, 47), (2025, 49)])
+def test_dividend_difference_and_total_to_pay_are_printed_in_full_zloty(year, position):
+    report = YearReport(
+        year=year,
+        dividends_income_pln=Decimal("405.20"),
+        dividends_tax_paid_pln=Decimal("40.00"),
+        dividends_tax_due_pln=Decimal("76.99"),
+        dividends_tax_to_deduct_pln=Decimal("40.00"),
+        dividends_tax_to_pay_pln=Decimal("36.99"),
+    )
+    text = generate_year_report(report)
+    assert re.search(rf"poz\. {position} \(Różnica do zapłaty\):\s+37,00 PLN", text)
+    assert re.search(r"PODATEK DO ZAPŁATY\n.*\n\s+=\s+37,00 PLN", text)
+    assert "PEŁNYCH GROSZY" not in text

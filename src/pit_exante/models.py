@@ -17,6 +17,10 @@ def to_pln(amount: Decimal, rate: Decimal) -> Decimal:
     return (amount * rate).quantize(_Q2, rounding=ROUND_HALF_UP)
 
 
+def full_zloty(amount: Decimal) -> Decimal:
+    return amount.quantize(_Q0, rounding=ROUND_HALF_UP)
+
+
 def pit38_base(income: Decimal) -> Decimal:
     return max(ZERO, income).quantize(_Q0, rounding=ROUND_HALF_UP)
 

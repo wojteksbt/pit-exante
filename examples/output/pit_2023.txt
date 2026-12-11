@@ -38,7 +38,7 @@ DYWIDENDY BRUTTO (do wyliczenia poz. 45):                 203,85 PLN
 PODATEK POBRANY U ŹRÓDŁA (informacyjnie):              30,58 PLN
 PODATEK POLSKI 19%:                                    38,73 PLN  → poz. 45
 PODATEK DO ODLICZENIA (per-UPO cap):                   30,58 PLN  → poz. 46
-DO ZAPŁATY W POLSCE:                                    8,15 PLN  → poz. 47
+DO ZAPŁATY W POLSCE:                                    8,15 PLN  → poz. 47: 8,00 PLN po zaokrągleniu do pełnych złotych
 
 Kraj: USA (US)
   Brutto:       203,85 PLN | Podatek źródło:        30,58 PLN | Podatek PL 19%:        38,73 PLN | Do odliczenia:        30,58 PLN | Do zapłaty:         8,15 PLN
@@ -88,13 +88,13 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
     poz. 46 (Podatek za granicą do odl.):        30,58 PLN
       UWAGA: kwota po limicie wynikającym z UPO (liczona per kraj),
              NIE faktyczny podatek u źródła pobrany (30,58 PLN)
-    poz. 47 (Różnica do zapłaty):                 8,15 PLN
-      Zaokrąglić DO PEŁNYCH GROSZY w górę
-      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)
+    poz. 47 (Różnica do zapłaty):                 8,00 PLN
+      Do pełnych złotych (art. 63 § 1 OP); dokładnie 8,15 PLN.
+      Pełne grosze w górę (art. 63 § 1a OP) dotyczą art. 30a ust. 1 pkt 1–3, nie dywidend.
 
 ▌ POZYCJA 49 — PODATEK DO ZAPŁATY
-    = poz. 33 (0 zł) + poz. 47 (8,15 zł)
-    =         8,15 PLN
+    = poz. 33 (0 zł) + poz. 47 (8,00 zł)
+    =         8,00 PLN
 
 ▌ SEKCJA L — Załączniki
     poz. 69 (Liczba załączników PIT/ZG): 1

@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .country import COUNTRY_FULL_NAME, upo_rate
-from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, pit38_base, pit38_tax_due
+from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, full_zloty, pit38_base, pit38_tax_due
 
 _PIT38_W18_FIRST_YEAR = 2025
 
@@ -427,14 +427,18 @@ def _render_pit38_filling_instructions(
             f"             NIE faktyczny podatek u źródła pobrany ({_fmt(report.dividends_tax_paid_pln).strip()} PLN)"
         )
         lines.append(
-            f"    poz. {pos_to_pay} (Różnica do zapłaty):         {_fmt(report.dividends_tax_to_pay_pln)} PLN"
+            f"    poz. {pos_to_pay} (Różnica do zapłaty):         {_fmt(full_zloty(report.dividends_tax_to_pay_pln))} PLN"
         )
-        lines.append("      Zaokrąglić DO PEŁNYCH GROSZY w górę")
-        lines.append("      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)")
+        lines.append(
+            f"      Do pełnych złotych (art. 63 § 1 OP); dokładnie {_fmt(report.dividends_tax_to_pay_pln).strip()} PLN."
+        )
+        lines.append(
+            "      Pełne grosze w górę (art. 63 § 1a OP) dotyczą art. 30a ust. 1 pkt 1–3, nie dywidend."
+        )
         lines.append("")
 
     podatek_papiery = pit38_tax_due(razem_pl)
-    podatek_dyw = report.dividends_tax_to_pay_pln
+    podatek_dyw = full_zloty(report.dividends_tax_to_pay_pln)
     razem = podatek_papiery + podatek_dyw
     lines.append(f"▌ POZYCJA {pos_total} — PODATEK DO ZAPŁATY")
     lines.append(
@@ -718,7 +722,8 @@ def generate_year_report(
         f"PODATEK DO ODLICZENIA (per-UPO cap):            {_fmt(report.dividends_tax_to_deduct_pln)} PLN  → poz. {pos_deduct}"
     )
     lines.append(
-        f"DO ZAPŁATY W POLSCE:                            {_fmt(report.dividends_tax_to_pay_pln)} PLN  → poz. {pos_to_pay}"
+        f"DO ZAPŁATY W POLSCE:                            {_fmt(report.dividends_tax_to_pay_pln)} PLN  → poz. {pos_to_pay}: "
+        f"{_fmt(full_zloty(report.dividends_tax_to_pay_pln)).strip()} PLN po zaokrągleniu do pełnych złotych"
     )
     lines.append("")
 
