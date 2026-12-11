@@ -49,9 +49,48 @@ def test_commit_message_comment_lines_are_ignored(tmp_path, monkeypatch):
     assert guard.main(["--commit-msg", str(msg)]) == 1
 
 
-@pytest.mark.parametrize("text", ["'12\\xa0345,67'", "12_345.67", "12\u202f345,67"])
-def test_amount_written_with_an_escaped_separator_is_caught(text):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "'12\\xa0345,67'",
+        "12_345.67",
+        "12\u202f345,67",
+        "12\u2009345,67",
+        "12\u2007345,67",
+        "12  345,67",
+        "'12\\u2009345,67'",
+        "'12\\u2007345,67'",
+        "12\u2009\u2009345,67",
+        "12 \u2009345,67",
+        "12\u00a0\u00a0345,67",
+        "'12\\xa0\\xa0345,67'",
+    ],
+)
+def test_amount_written_with_another_separator_is_caught(text):
     assert guard.amount_pattern("12345.67").search(guard.normalise(text))
+
+
+@pytest.mark.parametrize(
+    ("amount", "text"),
+    [("54321.10", "54321.1"), ("54321.10", "54 321,10"), ("54321.10", "54321,1 zł"), ("54321.00", "54321.0")],
+)
+def test_amount_ending_in_zero_is_caught_without_it(amount, text):
+    assert guard.amount_pattern(amount).search(text)
+
+
+@pytest.mark.parametrize(
+    ("amount", "text"),
+    [
+        ("54321.10", "54321.11"),
+        ("54321.10", "54321.19"),
+        ("54321.10", "54321.1.2"),
+        ("54321.00", "54321.01"),
+        ("54321.00", "54321.05"),
+        ("54321.00", "54321.0.1"),
+    ],
+)
+def test_amount_without_its_trailing_zero_does_not_match_a_neighbour(amount, text):
+    assert not guard.amount_pattern(amount).search(text)
 
 
 def test_whole_zloty_amounts(tmp_path):
