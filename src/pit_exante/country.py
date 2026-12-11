@@ -37,10 +37,10 @@ COUNTRY_FULL_NAME: dict[str, str] = {
     "DE": "NIEMCY",
 }
 
-# When the effective withholding rate is at most the treaty rate plus this
-# tolerance, the whole withheld tax is deductible. A cap computed in PLN would
-# otherwise produce grosz-level "excess" that comes only from different NBP
-# rates on different dividend dates.
+# When the effective withholding rate in each currency is at most the treaty
+# rate plus this tolerance, the whole withheld tax is deductible. A cap computed
+# in PLN would otherwise produce grosz-level "excess" that comes only from
+# different NBP rates on different dividend dates.
 UPO_RATE_TOLERANCE: Decimal = Decimal("0.001")
 
 
@@ -82,9 +82,10 @@ def upo_rate(country: str) -> Decimal:
 
 
 def is_below_upo_threshold(country: str, events: list[DividendEvent]) -> bool:
-    gross_orig = sum((e.gross_amount for e in events), Decimal("0"))
-    paid_orig = sum((e.tax_withheld for e in events), Decimal("0"))
-    if gross_orig <= 0:
-        return False
-    effective_rate = paid_orig / gross_orig
-    return effective_rate <= upo_rate(country) + UPO_RATE_TOLERANCE
+    gross: dict[str, Decimal] = {}
+    paid: dict[str, Decimal] = {}
+    for e in events:
+        gross[e.currency] = gross.get(e.currency, Decimal("0")) + e.gross_amount
+        paid[e.currency] = paid.get(e.currency, Decimal("0")) + e.tax_withheld
+    limit = upo_rate(country) + UPO_RATE_TOLERANCE
+    return bool(gross) and all(g > 0 and paid[c] / g <= limit for c, g in gross.items())

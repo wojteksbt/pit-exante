@@ -11,11 +11,11 @@ zagraniczny WHT, ale "do wysokości podatku obliczonego od tych przychodów"
 trzech decyzji:
 
 1. **Granularność cap** — per-event (każda dywidenda osobno), per-country
-   (suma dywidend z USA limitowana do 15% sumy dochodów z USA), czy
+   (suma podatku pobranego w USA limitowana do 15% sumy dochodów z USA), czy
    aggregate (suma WHT limitowana do 15% sumy wszystkich zagranicznych
    dywidend)?
 2. **Tolerancja stawki** — gdy efektywna stawka WHT (oryg.) wynosi
-   15.001% przez quantize (np. 100.00 USD div, WHT 15.0001 USD), czy
+   15.001% przez quantize (np. 100.00 USD div, WHT 15.001 USD), czy
    to jest "WHT pobrany na poziomie UPO" czy "WHT > UPO, cap apply'uje"?
 3. **Stawki UPO dla nieznanych krajów** — fallback?
 
@@ -44,7 +44,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 
 - **Per-event cap** — każda dywidenda osobno. Odrzucone: niezgodne z
   PitFx convention.
-- **Aggregate cap** — suma WHT limitowana do 19% × suma wszystkich
+- **Aggregate cap** — suma WHT limitowana do 15% × suma wszystkich
   dochodów. Odrzucone: zbyt liberalny, nie matches PitFx.
 - **Tolerance 0.0pp** — strict 15% boundary. Odrzucone: quantize artifacts
   generują false positive cap apply (tax_to_deduct PLN różny od WHT

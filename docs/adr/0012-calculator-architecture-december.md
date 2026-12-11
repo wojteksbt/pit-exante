@@ -7,7 +7,7 @@
 ## Context
 
 `calculator.py` jest główną orkiestracją: `parse → enrich → classify →
-process per-transaction → aggregate per-year → kind classification`.
+process per-transaction → kind classification → aggregate per-year`.
 Centralna funkcja `calculate(transactions_path)` miała jeden długi
 `match/case` na `TaxCategory`, w którym sam case `TAX_WITHHELD` miał
 kilka poziomów zagnieżdżonych warunków.
@@ -61,7 +61,7 @@ Każdy z indeksów obsługuje **inną strategię łączenia** TAX → DIVIDEND:
   symbol+data są w komentarzu. Lookup `O(1)` po kluczu.
 - `dividend_txns_by_symbol: dict[symbol, [(timestamp, DividendEvent)]]`
   — używany przez `_match_tax_by_timestamp` do dopasowania w oknie
-  czasowym ±60s (lub ±120s dla US TAX). Zachowuje timestamp w ms,
+  czasowym ±60s (lub ±120s dla wiersza powiązanego komentarzem). Zachowuje timestamp w ms,
   żeby wybrać najbliższy event.
 - `tax_to_dividend_map: dict[tax_uuid, (DividendEvent, kurs, czy_zwrot)]`
   — chain following; kurs to kurs NBP, po którym przeliczono wiersz
@@ -146,8 +146,7 @@ inline.
 ## Consequences
 
 - Nowi maintainerzy muszą zrozumieć role każdego z 4 indeksów przed
-  zmianą `_handle_tax_withheld`. Docstringi w funkcji + ten ADR
-  dokumentują ten kontrakt.
+  zmianą `_handle_tax_withheld`. Ten ADR dokumentuje ten kontrakt.
 - Nowa wartość `TaxCategory` bez case'a zatrzyma kalkulator na
   `assert_never` przy pierwszej transakcji tej kategorii.
 - Helper extraction otwiera drogę do unit-testowania pojedynczych

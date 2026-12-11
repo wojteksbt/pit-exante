@@ -7,16 +7,15 @@
 ## Context
 
 Art. 30a ust. 9 ustawy o PIT pozwala odliczyć od polskiego podatku
-zagraniczny WHT, ale "do wysokości podatku obliczonego od tych przychodów"
-— czyli max stawka UPO × dochód. Implementacja tego "do wysokości" wymaga
-trzech decyzji:
+zagraniczny WHT, ale "do wysokości podatku obliczonego od tych przychodów".
+Implementacja tego "do wysokości" wymaga trzech decyzji:
 
 1. **Granularność cap** — per-event (każda dywidenda osobno), per-country
-   (suma dywidend z USA limitowana do 15% sumy dochodów z USA), czy
+   (suma podatku pobranego w USA limitowana do 15% sumy dochodów z USA), czy
    aggregate (suma WHT limitowana do 15% sumy wszystkich zagranicznych
    dywidend)?
 2. **Tolerancja stawki** — gdy efektywna stawka WHT (oryg.) wynosi
-   15.001% przez quantize (np. 100.00 USD div, WHT 15.0001 USD), czy
+   15.001% przez quantize (np. 100.00 USD div, WHT 15.001 USD), czy
    to jest "WHT pobrany na poziomie UPO" czy "WHT > UPO, cap apply'uje"?
 3. **Stawki UPO dla nieznanych krajów** — fallback?
 
@@ -32,9 +31,10 @@ alternatywę limitu 19%.
 - **Per-country cap** — `dividends_by_country` w `YearReport` agreguje
   dywidendy per ISO country code, cap apply'owany per-country.
   Zaimplementowane w `calculator._aggregate_by_year`.
-- **Tolerance 0.1pp** — gdy efektywna stawka WHT ≤ UPO + 0.1 percentage
-  points, traktujemy jako "WHT pobrany na poziomie UPO" i odliczamy pełen
-  WHT. Powyżej tej tolerancji apply'ujemy cap (UPO × dochód).
+- **Tolerance 0.1pp** — gdy efektywna stawka WHT, liczona w każdej walucie
+  osobno, ≤ UPO + 0.1 percentage points, traktujemy jako "WHT pobrany na
+  poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji apply'ujemy
+  cap (UPO × dochód).
 - **Kraj bez wpisu w `_COUNTRY_UPO_RATE` → `UnknownCountryError`** (ADR-0010).
   Kraj bez umowy dostaje wpis jawnie (stawka 19%), żeby brak wpisu nie
   oznaczał po cichu „brak umowy”.
@@ -58,7 +58,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
   Kanadzie) daje to wyższe odliczenie. Odrzucone na razie: kalkulator
   trzyma się linii KIS i praktyki PitFx (limit = stawka UPO); README
   wymienia tę różnicę w znanych ograniczeniach.
-- **Aggregate cap** — suma WHT limitowana do 19% × suma wszystkich
+- **Aggregate cap** — suma WHT limitowana do 15% × suma wszystkich
   dochodów. Odrzucone: zbyt liberalny, nie matches PitFx.
 - **Tolerance 0.0pp** — strict 15% boundary. Odrzucone: quantize artifacts
   generują false positive cap apply (tax_to_deduct PLN różny od WHT

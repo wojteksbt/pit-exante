@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .country import COUNTRY_FULL_NAME, upo_rate
-from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, pit38_base, pit38_tax_due
+from .models import TAX_RATE, FifoLot, ShortSale, TaxEvent, YearReport, full_zloty, pit38_base, pit38_tax_due
 
 _PIT38_W18_FIRST_YEAR = 2025
 
@@ -135,7 +135,7 @@ def _papiery_country_breakdown(
     """Income and cost of securities per issuer country, for PIT/ZG.
 
     Fees have no country and count only in the total papiery_wart_cost, so the nets per country
-    sum to the total net minus the fees.
+    sum to the total net plus the fees.
     """
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
@@ -427,18 +427,21 @@ def _render_pit38_filling_instructions(
             f"             NIE faktyczny podatek u źródła pobrany ({_fmt(report.dividends_tax_paid_pln).strip()} PLN)"
         )
         lines.append(
-            f"    poz. {pos_to_pay} (Różnica do zapłaty):         {_fmt(report.dividends_tax_to_pay_pln)} PLN"
+            f"    poz. {pos_to_pay} (Różnica do zapłaty):         {_fmt(full_zloty(report.dividends_tax_to_pay_pln))} PLN"
         )
-        lines.append("      Zaokrąglić DO PEŁNYCH GROSZY w górę")
-        lines.append("      (wyjątek z art. 63 § 1a OP dla art. 30a — NIE do pełnych zł)")
+        lines.append(
+            f"      Do pełnych złotych (art. 63 § 1 OP); dokładnie {_fmt(report.dividends_tax_to_pay_pln).strip()} PLN."
+        )
+        lines.append("      Zaokrąglenie w górę do pełnych groszy (art. 63 § 1a OP) dotyczy tylko")
+        lines.append("      art. 30a ust. 1 pkt 1–3, a nie dywidend (pkt 4).")
         lines.append("")
 
     podatek_papiery = pit38_tax_due(razem_pl)
-    podatek_dyw = report.dividends_tax_to_pay_pln
+    podatek_dyw = full_zloty(report.dividends_tax_to_pay_pln)
     razem = podatek_papiery + podatek_dyw
     lines.append(f"▌ POZYCJA {pos_total} — PODATEK DO ZAPŁATY")
     lines.append(
-        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({_fmt(podatek_dyw).strip()} zł)"
+        f"    = poz. {pos_d['podatek_nalezny']} ({podatek_papiery} zł) + poz. {pos_to_pay} ({podatek_dyw} zł)"
     )
     lines.append(f"    = {_fmt(razem)} PLN")
     lines.append("")
@@ -507,7 +510,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
 
         lines.append(f"▌ {country_name} ({country}) — PIT/ZG NIE WYMAGANY")
-        lines.append(f"   Powód: tylko dywidendy z {country_name} (art. 30a ust. 1 pkt 1)")
+        lines.append("   Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)")
         lines.append("          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a")
         lines.append("   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.")
         lines.append("")
@@ -607,7 +610,13 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     lines.append("    dla wszystkich dochodów rozliczanych w PIT-36/PIT-37 (skala). Liniowy")
     lines.append("    PIT-36L i ryczałtowy PIT-28 NIE konsumują tej kwoty.")
     lines.append(f"    Jeśli {_fmt(total).strip()} PLN to Twoje jedyne dochody na skali →")
-    lines.append("    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).")
+    if report.year < 2022:
+        lines.append(f"    sprawdź, czy kwota wolna za {report.year} pokrywa tę kwotę.")
+    elif total > Decimal("30000"):
+        lines.append("    kwota wolna pokrywa tylko 30 000 PLN;")
+        lines.append("    od nadwyżki liczy się podatek według skali.")
+    else:
+        lines.append("    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).")
     lines.append("    Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,")
     lines.append("    inne źródła z innych płatników) — sumują się i wpływają na próg.")
     lines.append("")
@@ -713,7 +722,8 @@ def generate_year_report(
         f"PODATEK DO ODLICZENIA (per-UPO cap):            {_fmt(report.dividends_tax_to_deduct_pln)} PLN  → poz. {pos_deduct}"
     )
     lines.append(
-        f"DO ZAPŁATY W POLSCE:                            {_fmt(report.dividends_tax_to_pay_pln)} PLN  → poz. {pos_to_pay}"
+        f"DO ZAPŁATY W POLSCE:                            {_fmt(report.dividends_tax_to_pay_pln)} PLN  → poz. {pos_to_pay}: "
+        f"{_fmt(full_zloty(report.dividends_tax_to_pay_pln)).strip()} PLN po zaokrągleniu do pełnych złotych"
     )
     lines.append("")
 

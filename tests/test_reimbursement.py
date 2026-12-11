@@ -146,6 +146,19 @@ class TestReimbursementReporting:
         assert "podatek od innych źródeł = 0 PLN" in text
         assert "docs/adr/0009" in text
 
+    @pytest.mark.parametrize(
+        ("when", "day", "amount"),
+        [(1_609_502_400_000, "2021-01-01", "100.0"), (1_705_320_000_000, "2024-01-15", "10000.0")],
+        ids=["2021", "above-30000"],
+    )
+    def test_pit36_note_promises_no_tax_only_when_the_allowance_covers_it(
+        self, tmp_path, stable_nbp_rate, when, day, amount
+    ):
+        txn_path = _write_run(tmp_path, [_txn(timestamp=when, valueDate=day, sum=amount)])
+        reports, _ = calculate(txn_path)
+        text = generate_year_report(reports[0], all_reports=reports)
+        assert "= 0 PLN (pełne pokrycie kwotą wolną)" not in text
+
     def test_pit36_csv_contains_reimbursement_row(self, tmp_path, stable_nbp_rate):
         txn_path = _write_run(tmp_path, [_txn()])
         reports, _ = calculate(txn_path)
