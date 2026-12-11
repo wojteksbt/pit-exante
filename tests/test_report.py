@@ -18,13 +18,11 @@ ROOT = Path(__file__).parent.parent
 # Polish locale helpers — mirror src/pit_exante/report.py::_fmt convention.
 # _fmt produces "12 345,67" (NBSP thousand sep, comma decimal sep).
 def _pl_fmt(value) -> str:
-    """Format a Decimal as report.py's _fmt does: NBSP thousands separator, decimal comma."""
     s = f"{value:,.2f}"
     return s.replace(",", "\xa0").replace(".", ",")
 
 
 def _pl_to_decimal(s: str) -> Decimal:
-    """Inverse of _pl_fmt: '12 345,67' / '12\\xa0345,67' → Decimal('12345.67')."""
     return Decimal(s.replace("\xa0", "").replace(" ", "").replace(",", "."))
 
 
@@ -112,8 +110,6 @@ class TestPIT38Labels:
         pytest.skip("No w17 year")
 
     def test_no_legacy_pit8c_position_references_in_section_headers(self, report_2025):
-        """The old labels 'PIT-8C poz. 23-24' / 'poz. 27-28' were wrong: a foreign broker
-        issued no PIT-8C, so pointing at its fields misleads."""
         text, _ = report_2025
         for header in ("Papiery wartościowe", "Instrumenty pochodne"):
             idx = text.find(header)
@@ -169,7 +165,6 @@ class TestPerRowDeductSumsToCountryAggregate:
     """
 
     def _parse_country_table_deducts(self, text: str, country_name: str) -> list[Decimal]:
-        """Amounts in the last column ("Do odliczenia") of a country's table."""
         idx = text.find(f"Kraj: {country_name}")
         if idx == -1:
             return []
@@ -394,8 +389,6 @@ class TestPit38PitZGCountPosition:
 
 
 class TestPit38FillingInstructions:
-    """Field-by-field instructions for filling in PIT-38."""
-
     def test_section_header_present(self, report_2025):
         text, _ = report_2025
         assert "INSTRUKCJA WYPEŁNIENIA PIT-38" in text
@@ -439,7 +432,6 @@ class TestPit38FillingInstructions:
         assert f"POZYCJA {expected_pos} — PODATEK DO ZAPŁATY" in instr
 
     def test_2024_uses_legacy_dividend_position_47(self, all_year_reports):
-        """2024 puts the dividend "Różnica do zapłaty" in poz. 47."""
         for year, text, r in all_year_reports:
             if year != 2024 or r.dividends_income_pln <= 0:
                 continue
@@ -493,7 +485,6 @@ class TestPit38Wariant18CompareWithPrefill:
         pytest.skip("No variant-18 year with section C")
 
     def test_section_d_at_poz_31_35(self, all_year_reports):
-        """Variant 18: section D shifted by 2, from poz. 31 (Podstawa) to 35 (Należny)."""
         for year, text, r in all_year_reports:
             if year < 2025 or not (r.papiery_wart_events or r.pochodne_events):
                 continue
@@ -508,14 +499,11 @@ class TestPit38Wariant18CompareWithPrefill:
 
 
 class TestPitZgAttachments:
-    """PIT/ZG attachments per country, with the reason for each."""
-
     def test_section_header_present(self, report_2025):
         text, _ = report_2025
         assert "ZAŁĄCZNIKI PIT/ZG" in text
 
     def test_country_with_papiery_marked_required(self, all_year_reports):
-        """A country with sales of securities (US exchanges) → WYMAGANY."""
         for year, text, r in all_year_reports:
             us_sales = [e for e in r.papiery_wart_events if e.income_pln > 0 and e.country == "US"]
             if not us_sales:
@@ -528,7 +516,6 @@ class TestPitZgAttachments:
         pytest.skip("No year with US papiery sales")
 
     def test_dividend_only_country_marked_not_required(self, all_year_reports):
-        """A country with dividends only, no sales of securities → NIE WYMAGANY."""
         for year, text, r in all_year_reports:
             if "CA" not in r.dividends_by_country:
                 continue
@@ -553,8 +540,6 @@ class TestPitZgAttachments:
 
 
 class TestPapieryCountryBreakdown:
-    """_papiery_country_breakdown: sales of securities per country."""
-
     def test_breakdown_excludes_fees(self, report_2025):
         from pit_exante.report import _papiery_country_breakdown
 
@@ -697,7 +682,6 @@ class TestPit38InstructionsNumericalCorrectness:
             )
 
     def test_dividend_to_pay_position_matches_report(self, all_year_reports):
-        """'Różnica do zapłaty' in poz. 47 (up to 2024) or 49 (from 2025) is dividends_tax_to_pay_pln."""
         from pit_exante.report import _pit38_dividend_positions
 
         verified = 0
@@ -780,8 +764,6 @@ class TestPit38InstructionsNumericalCorrectness:
 
 
 class TestPitZgNumericalCorrectness:
-    """The amounts in 'ZAŁĄCZNIKI PIT/ZG' match _papiery_country_breakdown."""
-
     @staticmethod
     def _pitzg_section(text: str) -> str:
         idx = text.find("ZAŁĄCZNIKI PIT/ZG")
