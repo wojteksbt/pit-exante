@@ -1,0 +1,70 @@
+# ADR-0014: Kurs NBP zwrotu podatku u źródła — kurs zwracanego podatku
+
+**Status:** Accepted
+**Date:** 2026-12-11
+**Related:** ADR-0006 (zwrot powiązany z dywidendą z poprzedniego roku), ADR-0013 (przeliczenie podatku za inny rok podatkowy)
+
+## Context
+
+Exante zwraca część podatku pobranego u źródła wierszem `TAX` albo
+`US TAX` z dodatnią kwotą, zaksięgowanym często kilka dni po dywidendzie.
+Kalkulator wiąże taki zwrot z dywidendą przez wiersz-rodzica (`parentUuid`
+wskazujący dywidendę albo wiersz podatku), przez komentarz wskazujący
+papier albo przez czas zaksięgowania. Zwrot powiązany przez rodzica był
+przeliczany po kursie NBP z dnia zwrotu, a zwrot powiązany komentarzem —
+po kursie z dnia dywidendy, więc ten sam zwrot dawał różne złotówki
+zależnie od tego, jak broker go powiązał.
+
+## Decision
+
+Podatek zapłacony za granicą przelicza się po średnim kursie NBP
+z ostatniego dnia roboczego przed dniem jego zapłaty (art. 11a ust. 3
+ustawy o PIT), a zwrot zmniejsza tę zapłatę, więc zwrot przeliczany jest
+po kursie zwracanego podatku:
+
+- zwrot wskazujący dywidendę albo powiązany z nią komentarzem bierze kurs
+  dywidendy, bo podatek u źródła jest pobierany przy jej wypłacie;
+- zwrot wskazujący wiersz podatku bierze kurs tego wiersza;
+- dodatkowe pobranie podatku jest zapłatą w dniu zaksięgowania i bierze
+  kurs sprzed tego dnia.
+
+Przeliczenie podatku bez powiązanej dywidendy (ADR-0013) zostaje po kursie
+z dnia zaksięgowania: to przybliżenie, bo z takiego wiersza nie da się
+ustalić dnia pierwotnego pobrania.
+
+Rok rozstrzyga art. 45 ust. 3a: zwrot otrzymany w kolejnym roku dolicza się
+w zeznaniu za rok zwrotu kwotami poprzednio odliczonymi, czyli w złotych po
+pierwotnym kursie; zeznania za rok dywidendy się nie koryguje. Korekta
+podnosząca podatek nie jest zwrotem i art. 45 ust. 3a jej nie obejmuje.
+Kalkulator tego doliczenia jeszcze nie liczy i na zwrocie z kolejnego roku
+się zatrzymuje (ADR-0006).
+
+## Considered alternatives
+
+- **Kurs z dnia zwrotu** — dotychczasowe zachowanie ścieżki przez rodzica.
+  Odrzucone: dodaje różnicę kursową między dniem pobrania a dniem zwrotu,
+  której art. 11a ust. 3 nie przewiduje, i daje inny wynik niż ten sam
+  zwrot powiązany komentarzem.
+
+## Empirical evidence
+
+- Interpretacja indywidualna KIS 0113-KDIPT2-3.4011.763.2023.1.IR
+  (15.12.2023) o dywidendach zagranicznych w PIT-38: podatek zapłacony za
+  granicą przelicza się na złote według art. 11a ust. 3, po kursie
+  z ostatniego dnia roboczego poprzedzającego dzień zapłaty tego podatku.
+- Wyrok NSA II FSK 2417/16 (18.09.2018): zwrotu podatku zapłaconego za
+  granicą, otrzymanego w kolejnym roku, nie uwzględnia się w zeznaniu za rok
+  zapłaty; podatnik dolicza go w zeznaniu za rok zwrotu (art. 45 ust. 3a).
+- Interpretacja indywidualna KIS 0113-KDIPT2-3.4011.550.2026.2.SJ
+  (9.09.2026) stosuje ten wyrok i art. 45 ust. 3a do zwrotu podatku od
+  wynagrodzenia z Holandii; dywidend nie dotyczy, ale przepis jest ogólny.
+- W danych autora jeden zwrot wskazuje wiersz podatku zaksięgowany innego
+  dnia; zmiana kursu nie rusza podatku do zapłaty.
+
+## Consequences
+
+- Raport roku z takim zwrotem pokazuje inny podatek pobrany u źródła;
+  podatek do odliczenia zmienia się tylko wtedy, gdy pobrany podatek jest
+  poniżej limitu z UPO.
+- `tests/test_calculator_failfast.py::TestRefundRate` pokrywa zwrot
+  wskazujący dywidendę i zwrot wskazujący wiersz podatku.

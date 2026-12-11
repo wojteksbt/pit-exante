@@ -101,7 +101,7 @@ sprawdzenie danych Exante).
 - Niektóre strażniki (nieznany kraj, dywidenda na CFD) wymagają od
   użytkownika modyfikacji `symbol_overrides.json` lub `country.py`, zanim
   kalkulator zacznie znowu działać — to feature, nie bug
-- ADR-0006 opisuje zwrot dotyczący poprzedniego roku z opcjami A/B
-  do podjęcia decyzji
+- ADR-0006 opisuje zwrot dotyczący poprzedniego roku: rok według art. 45
+  ust. 3a i ręczne doliczenie, dopóki kalkulator go nie liczy
 - Zdarzenie podobne do REIMBURSEMENT (ADR-0009), ale z innym
   `operationType`, zatrzymuje kalkulator jako nieznany typ operacji

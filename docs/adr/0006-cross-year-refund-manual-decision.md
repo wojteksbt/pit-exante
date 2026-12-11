@@ -7,58 +7,44 @@
 
 US TAX recalculation może być wystawiony przez brokera w roku N+1 dla
 dywidendy otrzymanej w roku N (np. refund WHT z marca 2024 dotyczy
-dywidendy z grudnia 2023). Polski PIT nie ma jednoznacznej procedury
-dla tego przypadku.
+dywidendy z grudnia 2023). Rok rozstrzyga art. 45 ust. 3a ustawy o PIT:
+podatnik, który otrzymał zwrot kwot wcześniej odliczonych od podatku,
+dolicza je w zeznaniu za rok otrzymania zwrotu. Zeznania za rok dywidendy
+się nie koryguje (NSA II FSK 2417/16, ADR-0014).
 
-Dwie defensible interpretacje:
+Dwa sposoby ujęcia zwrotu w kalkulatorze:
 
-- **(A) Korekta PIT roku N** — refund "należy do" roku N (rok dywidendy);
-  zmniejsz `tax_paid` w PIT-N, korekta + ewentualny czynny żal jeśli
-  PIT-N już złożony.
-- **(B) Negatywny WHT w roku N+1** — refund "powstał" w roku N+1; zaksięguj
-  jako negatywny WHT w PIT-(N+1) bez ruszania PIT-N.
-
-KIS interpretacje są sprzeczne między sobą. Realna praktyka: doradca
-podatkowy konkretnego klienta podejmuje decyzję A lub B w oparciu o
-wartość refundu, status PIT-N, i stosunek kosztu korekty do profitu.
+- **(A) Korekta PIT roku N** — zmniejsz `tax_paid` w PIT-N, korekta
+  + ewentualny czynny żal jeśli PIT-N już złożony. Sprzeczne z art. 45
+  ust. 3a i wyrokiem NSA.
+- **(B) Negatywny WHT w roku N+1** — zaksięguj jako negatywny WHT
+  w PIT-(N+1) bez ruszania PIT-N. Właściwy rok, ale nie kwota: ujemny WHT
+  liczy się po kursie i z limitem UPO roku N+1, a przepis każe doliczyć
+  kwotę odliczoną w roku N.
 
 ## Decision
 
-**Kalkulator nie podejmuje decyzji A/B automatycznie — `raise ValueError`
-z opisem obu opcji i hintem do skonsultowania doradcy.** Zaimplementowane
-w `calculator.py` (refund→parent merge path):
+**Kalkulator nie dolicza zwrotu automatycznie — `raise ValueError`
+z regułą z art. 45 ust. 3a i wskazówką, co zrobić ręcznie.**
+Zaimplementowane w `calculator.py` na każdej ścieżce, która wiąże zwrot
+z dywidendą.
 
-```python
-if parent_div is not None and parent_div.date.year < tx_date.year:
-    raise ValueError(
-        f"Refund cross-year detected: ... \n"
-        f"  (A) Korekta PIT-{parent_div.date.year}: ... \n"
-        f"  (B) Negatywny WHT w PIT-{tx_date.year}: ... \n"
-        f"Skonsultuj doradcę podatkowego. Po decyzji: "
-        f"zmodyfikuj data/transactions.json lub dodaj override do code path."
-    )
-```
-
-Po decyzji użytkownik:
-- Dla (A): modyfikuje `data/transactions.json` aby refund był datowany
-  do roku N (zmiana timestamp/valueDate), lub usuwa refund i ręcznie
-  koryguje PIT-N
-- Dla (B): modyfikuje refund tak żeby był zaksięgowany jako standalone
-  negative WHT w roku N+1 (np. zmienia parent_uuid lub usuwa parent_div
-  match — wymaga override w code path)
+Do czasu implementacji użytkownik usuwa zwrot z `data/transactions.json`
+(zeznanie za rok N zostaje bez zmian) i dolicza odliczoną część zwrotu
+w zeznaniu za rok N+1 ręcznie, w razie wątpliwości z doradcą podatkowym.
 
 ## Considered alternatives
 
 - **Default = (A)** — automatic korekta poprzedniego roku. Odrzucone:
-  użytkownik mógł już złożyć PIT-N i automatic korekta bez warning'a
-  spowoduje rozbieżność z urzędem.
+  sprzeczne z art. 45 ust. 3a; do tego użytkownik mógł już złożyć PIT-N.
 - **Default = (B)** — automatic negative WHT w bieżącym roku.
-  Odrzucone: PitFx convention używa (A) dla małych wartości,
-  ale (B) dla dużych — nie ma jednolitej reguły którą można zaimplementować.
+  Odrzucone: kwota według kursu i limitu UPO roku N+1 zamiast kwoty
+  odliczonej w roku N. PitFx convention używa (A) dla małych wartości,
+  ale (B) dla dużych.
 - **Per-period parsing z komentarza Exante** — gdy w comment jest
   "for tax period 2024-Q4", automatycznie księguj do roku z period.
-  Odrzucone na razie: w danych autora nie ma zwrotu powiązanego z
-  dywidendą z poprzedniego roku, więc format takiego komentarza jest nieznany.
+  Odrzucone: rok z okresu to rok dywidendy, a art. 45 ust. 3a każe ująć
+  zwrot w roku jego otrzymania.
 
 ## Empirical evidence
 
@@ -76,8 +62,9 @@ Po decyzji użytkownik:
 - ADR-0002 (fail-fast policy) konkretizowany dla tego case'u
 - Test `tests/test_calculator_failfast.py::TestRefundCrossYear` covers
   scenariusz
-- Gdy pojawi się rzeczywisty refund cross-year, użytkownik musi podjąć
-  manual decision (A/B) i edytować `transactions.json` lub code path
-- Jeśli okaże się że Exante używa konsistentnego formatu komentarza
-  ("for tax period YYYY-QQ"), parsowanie tego można zautomatyzować
-  w future ADR (i superseduje 0006)
+- Gdy pojawi się rzeczywisty refund cross-year, użytkownik musi usunąć
+  go z `transactions.json` i doliczyć ręcznie w zeznaniu za rok zwrotu,
+  dopóki kalkulator nie liczy doliczenia (także względem limitu UPO
+  w poz. 46)
+- Doliczenie zwrotu w roku jego otrzymania można zautomatyzować w future
+  ADR (i superseduje 0006)

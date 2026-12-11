@@ -35,7 +35,7 @@ The author wrote it with Claude Code, Anthropic's coding agent, as a pair progra
 Polski kalkulator podatku dla inwestorów korzystających z brokera Exante: dane do **PIT-38** (zyski kapitałowe z papierów wartościowych i CFD, dywidendy zagraniczne w sekcji G, załączniki PIT/ZG dla dochodów z art. 30b) oraz **PIT-36** (zwroty od brokera jako inne źródła), osobno dla każdego roku podatkowego.
 
 - Pobiera całą historię transakcji z Exante (REST API) oraz metadane instrumentów
-- Przelicza każdą transakcję na PLN po kursie NBP z ostatniego dnia roboczego poprzedzającego datę transakcji (art. 11a ust. 1-2 ustawy o PIT)
+- Przelicza każdą transakcję na PLN po kursie NBP z ostatniego dnia roboczego poprzedzającego datę transakcji (art. 11a ust. 1-3 ustawy o PIT); zwrot podatku u źródła — po kursie zwracanego podatku (ADR-0014)
 - Oblicza zyski/straty metodą **FIFO** osobno per instrument, z obsługą stock split, reverse split, corporate actions, rolloverów (swap overnight) i forexu
 - Klasyfikuje instrumenty jako **papiery wartościowe** (akcje, ETF) vs **instrumenty pochodne** (CFD) na podstawie `symbolType` z API Exante
 - Grupuje dywidendy po kraju źródła i rozlicza podatek pobrany u źródła (limit UPO) do PIT-38 sekcji G
@@ -174,7 +174,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Niezaimplementowane scenariusze (fail-fast jeśli wystąpią)
 
-- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych. Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013).
+- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Art. 45 ust. 3a ustawy o PIT każe doliczyć odliczoną wcześniej część zwrotu w zeznaniu za rok jego otrzymania, bez korekty zeznania za rok dywidendy (NSA II FSK 2417/16). Kalkulator tego doliczenia jeszcze nie liczy, także względem limitu UPO w poz. 46, więc staje (ADR-0006). Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013): dla zwrotu właściwy jest rok otrzymania, dla dodatkowego pobrania ustawa roku nie wskazuje.
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
 - **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły. Reverse split, który usuwa inną liczbę akcji niż jest na rachunku, też zatrzymuje kalkulator.

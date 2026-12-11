@@ -12,8 +12,9 @@ wiersz trafiał jako przeliczenie całego roku
 (`US_TAX_RECALC`) do roku zaksięgowania, bez żadnego sygnału, także wtedy,
 gdy komentarz wskazuje wcześniejszy rok podatkowy. Strażnik z ADR-0006
 obejmuje tylko zwrot powiązany z konkretną dywidendą, więc tej ścieżki nie
-widział. Pytanie jest to samo co w ADR-0006: korekta zeznania za rok,
-którego podatek dotyczy (A), czy ujęcie w roku zaksięgowania (B).
+widział. Dla zwrotu rok rozstrzyga art. 45 ust. 3a: rok otrzymania, bez
+korekty zeznania za rok, którego podatek dotyczy (ADR-0006, ADR-0014). Dla
+dodatkowego pobrania przepis roku nie wskazuje.
 
 ## Decision
 
@@ -32,11 +33,14 @@ wymaga decyzji.
 ## Considered alternatives
 
 - **Zawsze rok zaksięgowania (B)** — dotychczasowe zachowanie. Odrzucone:
-  to rozstrzygnięcie sporne (ADR-0006), a kalkulator podejmował je po cichu.
+  dla zwrotu zgodne z art. 45 ust. 3a, ale dla dodatkowego pobrania
+  przepis roku nie wskazuje, a kalkulator nie odróżniał tych przypadków
+  i decydował po cichu.
 - **Zawsze rok z komentarza (A)** — wymusza korektę złożonego zeznania
-  nawet przy kwotach rzędu groszy. Odrzucone.
-- **Próg kwotowy** — A poniżej progu, B powyżej. Odrzucone z tego samego
-  powodu co w ADR-0006: nie ma jednolitej reguły.
+  nawet przy kwotach rzędu groszy, a dla zwrotu jest sprzeczne z art. 45
+  ust. 3a. Odrzucone.
+- **Próg kwotowy** — A poniżej progu, B powyżej. Odrzucone: przepisy nie
+  przewidują progu.
 
 ## Empirical evidence
 

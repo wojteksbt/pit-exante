@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-26
 **Supersedes:** —
-**Related:** ADR-0006 (cross-year dividend refund — manualne A/B), ADR-0002 (fail-fast policy)
+**Related:** ADR-0006 (cross-year dividend refund — ręczne doliczenie w roku zwrotu), ADR-0002 (fail-fast policy)
 
 ## Context
 
