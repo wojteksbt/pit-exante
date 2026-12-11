@@ -455,20 +455,21 @@ def _paper_tax_correction(
     return _tax_correction(t, symbol, country, nbp_rate, tax_years)
 
 
-def _cross_year_refund(t: Transaction, tx_date: date, div: DividendEvent) -> ValueError:
+def _cross_year_refund(t: Transaction, tx_date: date, what: str, year: int) -> ValueError:
     return ValueError(
         f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} (uuid={t.uuid}) relates "
-        f"to the {div.symbol} dividend of {div.date.isoformat()}. Under art. 45 ust. 3a of the PIT act the return "
-        f"for {div.date.year} stays as filed, and the part of the refund deducted there is added back in the return "
-        f"for {tx_date.year}; the calculator does not compute that yet (ADR-0006). Take the refund row out of the "
-        f"transactions file and add the amount back in the {tx_date.year} return by hand, with a tax adviser if in "
-        f"doubt."
+        f"to {what}. Under art. 45 ust. 3a of the PIT act the return for {year} stays as filed, and the part of "
+        f"the refund deducted there is added back in the return for {tx_date.year}; the calculator does not compute "
+        f"that yet (ADR-0006). Take the refund row out of the transactions file and add the amount back in the "
+        f"{tx_date.year} return by hand, with a tax adviser if in doubt."
     )
 
 
 def _later_year_tax_row(t: Transaction, tx_date: date, div: DividendEvent) -> ValueError:
     if t.sum > 0:
-        return _cross_year_refund(t, tx_date, div)
+        return _cross_year_refund(
+            t, tx_date, f"the {div.symbol} dividend of {div.date.isoformat()}", div.date.year
+        )
     return ValueError(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) changes the tax "
         f"withheld on the {div.symbol} dividend of {div.date.isoformat()}, an earlier year. The PIT act names no "
@@ -575,31 +576,34 @@ def _handle_tax_withheld(
         div.tax_withheld_pln += tax_pln
         return
 
-    # Try first to link cross-date refund to nearest preceding parent
-    # dividend (same symbol+account): per art. 11a ust. 3 the withholding
-    # and its correction use the NBP rate of the original dividend's day.
-    parent_div = None
-    for ts, ev in sorted(
-        dividend_txns_by_symbol.get(symbol, []),
-        key=lambda x: x[0],
-        reverse=True,
-    ):
-        if (
-            _normalize_account(ev.account_id) == _normalize_account(t.account_id)
-            and ev.gross_amount > 0
-            and ts < t.timestamp
-        ):
-            parent_div = ev
-            break
+    # A refund goes to the earlier dividend of its paper and account whose payment
+    # date its comment names, else to the nearest one: per art. 11a ust. 3 the
+    # withholding and its correction use the NBP rate of that dividend's day.
+    earlier = [
+        (ts, ev)
+        for ts, ev in dividend_txns_by_symbol.get(symbol, [])
+        if _normalize_account(ev.account_id) == _normalize_account(t.account_id)
+        and ev.gross_amount > 0
+        and ts < t.timestamp
+    ]
+    payment = re.search(r"\bPD \d{4}-\d{2}-\d{2}\b", t.comment)
+    named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
+    parent_div = max(named or earlier, key=lambda x: x[0])[1] if earlier else None
 
     if parent_div is not None:
         if parent_div.date.year < tx_date.year:
-            raise _cross_year_refund(t, tx_date, parent_div)
-        if t.sum > 0:
-            parent_div.tax_withheld -= t.sum
-        else:
-            parent_div.tax_withheld += tax_amount
-        parent_div.tax_withheld_pln = to_pln(parent_div.tax_withheld, parent_div.nbp_rate)
+            raise _later_year_tax_row(t, tx_date, parent_div)
+        tax_year = re.match(r"TY(\d{4})\b", t.comment)
+        if tax_year and int(tax_year.group(1)) < tx_date.year:
+            raise _cross_year_refund(
+                t, tx_date, f"{symbol} dividends of {tax_year.group(1)}", int(tax_year.group(1))
+            )
+        withheld = parent_div.tax_withheld
+        parent_div.tax_withheld -= t.sum
+        # The change of the rounded total, not the rounded refund: a dividend keeps one rounding at its rate.
+        parent_div.tax_withheld_pln -= to_pln(withheld, parent_div.nbp_rate) - to_pln(
+            parent_div.tax_withheld, parent_div.nbp_rate
+        )
         if parent_div.tax_withheld < 0:
             raise ValueError(
                 f"Over-refund detected: refund {t.sum} {t.currency} "
