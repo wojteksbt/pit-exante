@@ -75,7 +75,6 @@ class FifoEngine:
         while remaining > 0 and queue:
             lot = queue[0]
             qty_used = min(lot.quantity, remaining)
-            # Round each component to grosze separately (Exante convention)
             cost_pln += to_pln(qty_used * lot.price_per_unit, lot.nbp_rate) + to_pln(
                 qty_used * lot.commission_per_unit, lot.nbp_rate
             )

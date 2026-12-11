@@ -135,7 +135,7 @@ def _papiery_country_breakdown(
     """Income and cost of securities per issuer country, for PIT/ZG.
 
     Fees have no country and count only in the total papiery_wart_cost, so the nets per country
-    sum to the total net minus the fees.
+    sum to the total net plus the fees.
     """
     breakdown: dict[str, list[Decimal]] = {}
     for e in report.papiery_wart_events:
