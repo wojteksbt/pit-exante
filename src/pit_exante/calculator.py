@@ -559,8 +559,11 @@ def _handle_tax_withheld(
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
-        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
+        matched = _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol)
+        if matched is None:
             unlinked_tax_entries.append(t)
+        else:
+            tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
         return
 
     if not t.comment:
@@ -599,7 +602,8 @@ def _handle_tax_withheld(
         max_delta_ms=120_000,
         symbol_override=symbol,
     )
-    if matched:
+    if matched is not None:
+        tax_to_dividend_map[t.uuid] = (matched, nbp_rate, t.sum > 0)
         return
 
     if t.sum < 0:
@@ -615,9 +619,7 @@ def _handle_tax_withheld(
         div.tax_withheld_pln += tax_pln
         return
 
-    # A refund goes to the earlier dividend of its paper and account whose payment
-    # date its comment names, else to the nearest one: per art. 11a ust. 3 the
-    # withholding and its correction use the NBP rate of that dividend's day.
+    # Per art. 11a ust. 3 a refund takes the NBP rate of the dividend whose tax it returns.
     earlier = [
         (ts, ev)
         for ts, ev in dividend_txns_by_symbol.get(symbol, [])
@@ -625,23 +627,27 @@ def _handle_tax_withheld(
         and ev.gross_amount > 0
         and ts < t.timestamp
     ]
-    payment = re.search(r"\bPD \d{4}-\d{2}-\d{2}\b", t.comment)
+    payment = re.search(r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment)
+    tax_year = re.match(r"TY(\d{4})\b", t.comment)
     named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
-    parent_div = max(named or earlier, key=lambda x: x[0])[1] if earlier else None
-
-    if parent_div is not None:
+    stated = None if named else tax_year or payment
+    parent_div = None
+    if stated and int(stated.group(1)) < tx_date.year:
+        year = int(stated.group(1))
+        of_year = [ev for _, ev in earlier if ev.date.year == year]
+        if of_year or not tax_year:
+            rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
+            return _LaterYearRefund(t, tx_date, f"{symbol} dividends of {year}", year, of_year, rate)
+    elif earlier:
+        parent_div = max(named or earlier, key=lambda x: x[0])[1]
         if parent_div.date.year < tx_date.year:
             what = f"the {symbol} dividend of {parent_div.date.isoformat()}"
             return _LaterYearRefund(t, tx_date, what, parent_div.date.year, [parent_div], parent_div.nbp_rate)
-        tax_year = re.match(r"TY(\d{4})\b", t.comment)
-        if tax_year and int(tax_year.group(1)) < tx_date.year:
-            year = int(tax_year.group(1))
-            of_year = [ev for _, ev in earlier if ev.date.year == year]
-            rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
-            return _LaterYearRefund(t, tx_date, f"{symbol} dividends of {year}", year, of_year, rate)
+
+    if parent_div is not None:
         withheld = parent_div.tax_withheld
         parent_div.tax_withheld -= t.sum
-        # The change of the rounded total, not the rounded refund: a dividend keeps one rounding at its rate.
+        # The change of the rounded total at the dividend's rate, so rows booked at other rates keep their złoty.
         parent_div.tax_withheld_pln -= to_pln(withheld, parent_div.nbp_rate) - to_pln(
             parent_div.tax_withheld, parent_div.nbp_rate
         )
@@ -689,8 +695,8 @@ def _match_tax_by_timestamp(
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
     max_delta_ms: int = 60_000,
     symbol_override: str | None = None,
-) -> bool:
-    """Add the tax to the dividend of the same symbol booked closest in time; False when none is in the window.
+) -> DividendEvent | None:
+    """Add the tax to the dividend of the same symbol booked closest in time and return it; None when none is near.
 
     Exante emits TAX and DIVIDEND with nearly identical timestamps (within ms)
     but different valueDates.
@@ -698,7 +704,7 @@ def _match_tax_by_timestamp(
     """
     symbol = symbol_override or tax_txn.symbol_id
     if not symbol or symbol not in dividend_txns_by_symbol:
-        return False
+        return None
 
     best_div = None
     best_delta = float("inf")
@@ -711,8 +717,7 @@ def _match_tax_by_timestamp(
     if best_div is not None:
         best_div.tax_withheld += tax_amount
         best_div.tax_withheld_pln += tax_pln
-        return True
-    return False
+    return best_div
 
 
 def calculate(
@@ -912,7 +917,7 @@ def calculate(
         tx_date = _timestamp_date(t)
         currency = _require_currency(t)
         nbp_rate = get_rate(currency, tx_date)
-        if not _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol):
+        if _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol) is None:
             raise ValueError(
                 f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "

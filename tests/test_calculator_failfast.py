@@ -498,6 +498,40 @@ class TestRefundCrossYear:
         with pytest.raises(ValueError, match="art. 45 ust. 3a.*IPPB2/415-1047/08-6/MG"):
             self._later_refund(tmp_path, withheld="30.0", refund="15.0", other=[untaxed])
 
+    def test_refund_naming_an_earlier_payment_date_of_no_dividend_raises(self, tmp_path, stable_nbp_rate):
+        txns = [
+            *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
+            *self._dividend("div2", 3, TS_2025_02_03 - 10 * DAY_MS, "2025-01-24"),
+            self._refund_by_comment(
+                "Tax recalculation for 2 shares ExD 2024-06-10 PD 2024-06-10 dividend AAPL.NASDAQ 50.00 USD"
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="Refund cross-year detected.*dividends of 2024"):
+            calculator.calculate(path)
+
+    def test_refund_naming_a_tax_year_goes_to_that_years_dividends(self, tmp_path, stable_nbp_rate):
+        txns = [
+            _txn(
+                uuid="div0", id=1, timestamp=TS_2024_01_15 - 365 * DAY_MS, symbolId="AAPL.NASDAQ", sum="100.0"
+            ),
+            _txn(
+                uuid="tax0",
+                id=2,
+                timestamp=TS_2024_01_15 - 365 * DAY_MS,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-30.0",
+                parentUuid="div0",
+            ),
+            *self._dividend("div1", 3, TS_2024_01_15, "2024-01-15"),
+            self._refund_by_comment("TY2023 US TAX recalculation for AAPL.NASDAQ Income code:06"),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        [refund] = {r.year: r for r in reports}[2025].undeducted_tax_refunds
+        assert (refund.symbol, refund.dividend_year) == ("AAPL.NASDAQ", 2023)
+
     def test_refund_naming_a_payment_date_goes_to_that_dividend(self, tmp_path, stable_nbp_rate):
         txns = [
             *self._dividend("div1", 1, TS_2025_02_03 - 24 * DAY_MS, "2025-01-10"),
@@ -1058,6 +1092,38 @@ class TestRefundRate:
         reports, _ = calculator.calculate(path)
         [div] = reports[0].dividend_events
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("16.0"), Decimal("65.50"))
+
+    def test_a_refund_of_a_tax_row_matched_by_time_takes_the_rate_of_that_row(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            calculator,
+            "get_rate",
+            lambda currency, d: Decimal("4.0") if d == date(2024, 1, 15) else Decimal("4.5"),
+        )
+        txns = [
+            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            _txn(
+                uuid="tax1",
+                id=2,
+                timestamp=TS_2024_01_15 + 1000,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-15.0",
+            ),
+            _txn(
+                uuid="refund1",
+                id=3,
+                timestamp=TS_2024_03_07,
+                valueDate="2024-03-07",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="5.0",
+                parentUuid="tax1",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        [div] = reports[0].dividend_events
+        assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
 
     def test_a_rollback_of_a_refund_of_a_tax_row_takes_the_rate_of_the_refund(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
