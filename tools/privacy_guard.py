@@ -1,22 +1,4 @@
-"""Pre-commit guard: refuse files or a commit message that carry personal data or Claude session links.
-
-Personal entries come from a private, untracked list (default prywatne/privacy-guard.txt,
-override with PRIVACY_GUARD_LIST), one per line:
-
-    12345.67      an amount, caught in any spelling: 12345.67, 12345,67, 12 345,67, 12,345.67,
-                  with a no-break, narrow no-break, thin or figure space or a run of spaces as
-                  the separator, and with the separator escaped in source (12\\xa0345,67, 12_345.67);
-                  an amount ending in 0 also without it (12345.60 as 12345.6, 12345.00 as 12345.0);
-                  an amount ending in .00, or rounded to whole złoty from 1000 up (unless the
-                  result is a round hundred), also matches without decimals
-    re:<regex>    any other pattern, e.g. an account number format
-    # comment
-
-Without the list only the session-link check runs.
-
-    python tools/privacy_guard.py FILE...              # pre-commit stage
-    python tools/privacy_guard.py --commit-msg FILE    # commit-msg stage
-"""
+"""Refuse files or commit messages that carry an entry from a private list, or a Claude session link."""
 
 from __future__ import annotations
 
@@ -48,8 +30,6 @@ def amount_pattern(amount: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w.,]){body}{tail}(?![\w]|[.,]\d)")
 
 
-# Thousands separators the pattern does not spell itself: escapes and digit grouping in source code,
-# narrow no-break, thin and figure spaces; then a run of spaces between digits counts as one.
 _OTHER_SEP = re.compile(r"\\x[aA]0|\\u00[aA]0|\\u202[fF]|\\u200[79]|[\u202f\u2009\u2007']|(?<=\d)_(?=\d)")
 _SPACE_RUN = re.compile(r"(?<=\d)[ \u00a0]{2,}(?=\d)")
 
