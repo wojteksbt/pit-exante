@@ -25,6 +25,7 @@ po kursie zwracanego podatku:
 - zwrot wskazujący dywidendę albo powiązany z nią komentarzem bierze kurs
   dywidendy, bo podatek u źródła jest pobierany przy jej wypłacie;
 - zwrot wskazujący wiersz podatku bierze kurs tego wiersza;
+- cofnięcie zwrotu bierze kurs cofanego zwrotu;
 - dodatkowe pobranie podatku jest zapłatą w dniu zaksięgowania i bierze
   kurs sprzed tego dnia.
 
@@ -67,4 +68,4 @@ się zatrzymuje (ADR-0006).
   podatek do odliczenia zmienia się tylko wtedy, gdy pobrany podatek jest
   poniżej limitu z UPO.
 - `tests/test_calculator_failfast.py::TestRefundRate` pokrywa zwrot
-  wskazujący dywidendę i zwrot wskazujący wiersz podatku.
+  wskazujący dywidendę, zwrot wskazujący wiersz podatku i cofnięcie zwrotu.

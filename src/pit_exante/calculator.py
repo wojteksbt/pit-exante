@@ -482,7 +482,7 @@ def _handle_tax_withheld(
     dividend_by_uuid: dict[str, DividendEvent],
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]],
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]],
-    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal]],
+    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]],
     unlinked_tax_entries: list[Transaction],
     country_of: Callable[[str, str | None], str],
     tax_years: dict[str, int],
@@ -498,14 +498,14 @@ def _handle_tax_withheld(
             raise _cross_year_refund(t, tx_date, div)
         rate = div.nbp_rate if t.sum > 0 else nbp_rate
         _book_tax_row(div, t, rate)
-        tax_to_dividend_map[t.uuid] = (div, rate)
+        tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
         return
 
     if t.parent_uuid and t.parent_uuid in tax_to_dividend_map:
-        div, parent_rate = tax_to_dividend_map[t.parent_uuid]
+        div, parent_rate, parent_is_refund = tax_to_dividend_map[t.parent_uuid]
         if t.sum > 0 and div.date.year < tx_date.year:
             raise _cross_year_refund(t, tx_date, div)
-        _book_tax_row(div, t, parent_rate if t.sum > 0 else nbp_rate)
+        _book_tax_row(div, t, parent_rate if t.sum > 0 or parent_is_refund else nbp_rate)
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
@@ -600,7 +600,7 @@ def _handle_tax_withheld(
                 f"{parent_div.tax_withheld}. "
                 f"Possible Exante data error — investigate."
             )
-        tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate)
+        tax_to_dividend_map[t.uuid] = (parent_div, parent_div.nbp_rate, True)
         return
 
     dividend_events.append(
@@ -691,7 +691,7 @@ def calculate(
     dividend_by_symbol_date: dict[tuple[str, str], list[DividendEvent]] = defaultdict(list)
     dividend_txns_by_symbol: dict[str, list[tuple[int, DividendEvent]]] = defaultdict(list)
     unlinked_tax_entries: list[Transaction] = []
-    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal]] = {}
+    tax_to_dividend_map: dict[str, tuple[DividendEvent, Decimal, bool]] = {}
 
     stock_splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
 
