@@ -331,6 +331,28 @@ class TestRefundCrossYear:
         with pytest.raises(ValueError, match="Refund cross-year detected"):
             calculator.calculate(path)
 
+    @pytest.mark.parametrize("parent", ["div1", "tax1"])
+    def test_refund_linked_by_parent_in_later_year_raises(self, tmp_path, stable_nbp_rate, parent):
+        txns = [
+            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            _txn(
+                uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
+            ),
+            _txn(
+                uuid="refund1",
+                id=3,
+                timestamp=TS_2025_02_03,
+                valueDate="2025-02-03",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="5.0",
+                parentUuid=parent,
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="Refund cross-year detected.*art. 45 ust. 3a"):
+            calculator.calculate(path)
+
 
 class TestCfdDividendRaises:
     def test_dividend_on_cfd_raises(self, tmp_path, stable_nbp_rate):

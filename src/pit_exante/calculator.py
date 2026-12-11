@@ -421,9 +421,10 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
         return date(corrected, 12, 31)
     raise ValueError(
         f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) corrects tax year "
-        f"{corrected}: {t.comment!r}. It belongs either to {corrected}, which means correcting that return, or to "
-        f"{tx_date.year}, the year it was booked (ADR-0013). Write the chosen year under its uuid in tax_years.json "
-        f"next to the transactions file."
+        f"{corrected}: {t.comment!r}. A refund belongs to {tx_date.year}, the year it was received (art. 45 ust. 3a "
+        f"of the PIT act); for an additional withholding the act names no year. Write the chosen year under its uuid "
+        f"in tax_years.json next to the transactions file: {corrected} means correcting that return, {tx_date.year} "
+        f"keeps it in the year it was booked (ADR-0013)."
     )
 
 
@@ -454,6 +455,17 @@ def _paper_tax_correction(
     return _tax_correction(t, symbol, country, nbp_rate, tax_years)
 
 
+def _cross_year_refund(t: Transaction, tx_date: date, div: DividendEvent) -> ValueError:
+    return ValueError(
+        f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} (uuid={t.uuid}) relates "
+        f"to the {div.symbol} dividend of {div.date.isoformat()}. Under art. 45 ust. 3a of the PIT act the return "
+        f"for {div.date.year} stays as filed, and the part of the refund deducted there is added back in the return "
+        f"for {tx_date.year}; the calculator does not compute that yet (ADR-0006). Take the refund row out of the "
+        f"transactions file and add the amount back in the {tx_date.year} return by hand, with a tax adviser if in "
+        f"doubt."
+    )
+
+
 def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
     amount = abs(t.sum)
     if t.sum > 0:
@@ -482,6 +494,8 @@ def _handle_tax_withheld(
 
     if t.parent_uuid and t.parent_uuid in dividend_by_uuid:
         div = dividend_by_uuid[t.parent_uuid]
+        if t.sum > 0 and div.date.year < tx_date.year:
+            raise _cross_year_refund(t, tx_date, div)
         rate = div.nbp_rate if t.sum > 0 else nbp_rate
         _book_tax_row(div, t, rate)
         tax_to_dividend_map[t.uuid] = (div, rate)
@@ -489,6 +503,8 @@ def _handle_tax_withheld(
 
     if t.parent_uuid and t.parent_uuid in tax_to_dividend_map:
         div, parent_rate = tax_to_dividend_map[t.parent_uuid]
+        if t.sum > 0 and div.date.year < tx_date.year:
+            raise _cross_year_refund(t, tx_date, div)
         _book_tax_row(div, t, parent_rate if t.sum > 0 else nbp_rate)
         return
 
@@ -568,17 +584,7 @@ def _handle_tax_withheld(
 
     if parent_div is not None:
         if parent_div.date.year < tx_date.year:
-            raise ValueError(
-                f"Refund cross-year detected: {t.sum} {t.currency} received {tx_date.isoformat()} "
-                f"(uuid={t.uuid}) relates to the {parent_div.symbol} dividend of "
-                f"{parent_div.date.isoformat()}. Polish law has no single rule for it; decide with "
-                f"a tax adviser:\n"
-                f"  (A) correct the return for {parent_div.date.year}: lower its tax paid abroad by "
-                f"the refund, possibly with a voluntary disclosure (czynny żal);\n"
-                f"  (B) book it in {tx_date.year} as negative withholding, lowering that year's tax "
-                f"paid abroad.\n"
-                f"Then change the refund row or the code as ADR-0006 describes for the chosen option."
-            )
+            raise _cross_year_refund(t, tx_date, parent_div)
         if t.sum > 0:
             parent_div.tax_withheld -= t.sum
         else:
