@@ -174,7 +174,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 
 ### Niezaimplementowane scenariusze (fail-fast jeśli wystąpią)
 
-- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013). Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych.
+- **Cross-year dividend refund** — zwrot podatku u źródła w innym roku niż wypłata dywidendy. Fail-fast. Wymaga decyzji A/B (przypisać do roku wypłaty czy roku otrzymania zwrotu) — odłożone do pierwszego rzeczywistego przypadku w danych. Przeliczenie podatku bez powiązanej dywidendy, którego komentarz wskazuje inny rok podatkowy (np. „TY2023 … recalculation” zaksięgowane w 2024), też zatrzymuje kalkulator, dopóki wybrany rok nie trafi do `tax_years.json` (ADR-0013).
 - **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
 - **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
 - **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły. Reverse split, który usuwa inną liczbę akcji niż jest na rachunku, też zatrzymuje kalkulator.
@@ -186,7 +186,7 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - Program zakłada jedną walutę rozliczenia per instrument (derivowaną z exchange suffix lub `asset`). Egzotyczne instrumenty wielowalutowe nie są wspierane.
 - Nieznane `symbolType` albo brak metadanych → `UnknownInstrumentError` / `UnknownTypeError`. Rozwiązanie: dodaj wpis do `data/symbol_overrides.json` i/lub rozszerz `EXANTE_TYPE_TO_KIND` w `symbol_metadata.py`.
 - Testowane przypadki: akcje, ETF, CFD, wymiana EUR/USD, dywidendy USA/CA/SE. Dywidendy z innych krajów nie były weryfikowane.
-- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Nowe kursy trafiają do cache, gdy kalkulator przejdzie przez wszystkie transakcje — także jeśli potem zatrzyma się na nieznanym instrumencie albo kraju.
+- **Cache NBP (`data/nbp_cache.json`)** nie ma walidacji integralności ani obsługi retroaktywnych korekt tabel A. Jeśli NBP koryguje historyczny kurs (rzadkie) — usuń plik cache i uruchom ponownie. Nowe kursy trafiają do cache, gdy kalkulator przejdzie przez wszystkie transakcje — także jeśli potem zatrzyma się na zwrocie większym niż pobrany podatek, na instrumencie albo kraju dywidendy lub na kraju sprzedanego papieru. Zatrzymanie wcześniej, na samej transakcji, kończy przebieg bez zapisu.
 
 ## Licencja
 

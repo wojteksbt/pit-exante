@@ -856,6 +856,8 @@ def calculate(
                 f"so there is no dividend to deduct it from."
             )
 
+    save_cache_if_dirty()
+
     for div in dividend_events:
         if div.gross_amount > 0 and div.tax_withheld < 0:
             raise ValueError(
@@ -863,8 +865,6 @@ def calculate(
                 f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
                 f"{div.tax_withheld} {div.currency}. Possible Exante data error — investigate."
             )
-
-    save_cache_if_dirty()
 
     for event in tax_events:
         event.kind = _classify_event_kind(event, symbols, overrides)

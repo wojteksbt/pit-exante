@@ -19,8 +19,8 @@ Pre-2026-04 kod używał miks (1) i (2). Konsekwencja: kalkulator producował
 "prawie poprawny" PIT w przypadku anomalii, a użytkownik składał błędny PIT
 nie zauważając warning'u.
 
-ADR-0002 wprowadził zatrzymanie dla pięciu anomalii. W grudniu 2026 doszły
-kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała się
+ADR-0002 wprowadził zatrzymanie dla pięciu anomalii. W grudniu 2026 wyszły
+na jaw kolejne ścieżki, które po cichu zmieniały wynik: nieznana waluta stawała się
 USD, nieznany typ operacji był pomijany, CFD rozpoznawano progiem kwotowym
 zamiast typem instrumentu, kraj bez stawki UPO dostawał 19% (ADR-0011),
 corporate action inna niż reverse split i podatek u źródła bez dywidendy
@@ -44,6 +44,9 @@ instrument bez metadanych daje `UnknownInstrumentError`, podklasę
 | Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
 | Instrument bez metadanych i bez override'u, nieznany `symbolType`, w tym opcje, futures i obligacje | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises`, `test_types_without_a_rule_of_their_own_raise` |
 | Wiersz instrumentu, którego waluty nie da się ustalić | `TestUnknownCurrency` |
+| Waluta spoza kursów NBP obsługiwanych przez kalkulator, także w REIMBURSEMENT | `test_invalid_currency_raises`, `test_reimbursement_unsupported_currency_fails_fast` |
+| Sprzedaż większa niż posiadana pozycja długa; odkup większy niż pozycja krótka | `test_sell_more_than_owned_raises`, `test_short_underflow_raises` |
+| Komentarz splitu bez czytelnego stosunku akcji | `test_parse_split_invalid_raises` |
 | Nieznany `operationType` | `test_unknown_type_raises` |
 | Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja); reverse split, który usuwa inną liczbę akcji niż jest na rachunku | `TestRowsTheCalculatorCannotPlaceStop` |
 | Podatek u źródła, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty); wiersz podatku bez waluty | `TestRowsTheCalculatorCannotPlaceStop` |
