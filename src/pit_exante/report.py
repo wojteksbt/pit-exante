@@ -510,7 +510,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
 
         lines.append(f"▌ {country_name} ({country}) — PIT/ZG NIE WYMAGANY")
-        lines.append(f"   Powód: tylko dywidendy z {country_name} (art. 30a ust. 1 pkt 4)")
+        lines.append("   Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)")
         lines.append("          PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a")
         lines.append("   Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.")
         lines.append("")

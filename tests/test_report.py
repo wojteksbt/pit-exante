@@ -1394,4 +1394,4 @@ def test_a_dividend_only_country_cites_the_dividend_point_of_art_30a():
         dividends_by_country={"US": CountryDividend(country="US", income_pln=Decimal("400.00"))},
     )
     text = generate_year_report(report)
-    assert "tylko dywidendy z STANY ZJEDNOCZONE AMERYKI (art. 30a ust. 1 pkt 4)" in text
+    assert "Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)" in text

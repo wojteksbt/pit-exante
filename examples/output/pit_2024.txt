@@ -153,7 +153,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
    Sekcje C.1, C.2, C.4 (PIT-36/L/39): puste
 
 ▌ KANADA (CA) — PIT/ZG NIE WYMAGANY
-   Powód: tylko dywidendy z KANADA (art. 30a ust. 1 pkt 4)
+   Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)
           PIT/ZG dotyczy art. 27, 30b, 30c, 30e — NIE art. 30a
    Dane już ujęte zbiorczo w PIT-38 sekcji G powyżej.
 
