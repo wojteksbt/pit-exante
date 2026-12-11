@@ -129,6 +129,16 @@ class ShortSale:
 
 
 @dataclass
+class UndeductedTaxRefund:
+    date: date
+    symbol: str
+    account_id: str
+    amount: Decimal
+    currency: str
+    dividend_year: int
+
+
+@dataclass
 class DividendEvent:
     date: date
     symbol: str
@@ -179,5 +189,6 @@ class YearReport:
     dividend_events: list[DividendEvent] = field(default_factory=list)
     dividends_by_country: dict[str, CountryDividend] = field(default_factory=dict)
     stock_short_sales: list[ShortSale] = field(default_factory=list)
+    undeducted_tax_refunds: list[UndeductedTaxRefund] = field(default_factory=list)
     open_positions: dict[tuple[str, str], list[FifoLot]] = field(default_factory=dict)
     open_short_positions: dict[tuple[str, str], list[FifoLot]] = field(default_factory=dict)

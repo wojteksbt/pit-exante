@@ -37,8 +37,11 @@ Rok rozstrzyga art. 45 ust. 3a: zwrot otrzymany w kolejnym roku dolicza się
 w zeznaniu za rok zwrotu kwotami poprzednio odliczonymi, czyli w złotych po
 pierwotnym kursie; zeznania za rok dywidendy się nie koryguje. Korekta
 podnosząca podatek nie jest zwrotem i art. 45 ust. 3a jej nie obejmuje.
-Kalkulator tego doliczenia jeszcze nie liczy i na zwrocie z kolejnego roku
-się zatrzymuje (ADR-0006).
+Kalkulator odlicza podatek zapłacony za granicą tylko do limitu z UPO,
+więc zwrot podatku pobranego ponad ten limit i nieodliczonego nie zmienia
+podatku: raport roku zwrotu wymienia go w osobnej linii. Zwrot, który
+sięga odliczonej części, zatrzymuje kalkulator, bo żadne źródło nie
+wskazuje rubryki PIT-38 na doliczenie (ADR-0006, dopisek 2026-12-11).
 
 ## Considered alternatives
 
@@ -59,6 +62,13 @@ się zatrzymuje (ADR-0006).
 - Interpretacja indywidualna KIS 0113-KDIPT2-3.4011.550.2026.2.SJ
   (9.09.2026) stosuje ten wyrok i art. 45 ust. 3a do zwrotu podatku od
   wynagrodzenia z Holandii; dywidend nie dotyczy, ale przepis jest ogólny.
+- Interpretacja indywidualna KIS 0114-KDIP3-1.4011.797.2025.1.EC
+  (19.11.2025) o dywidendach szwajcarskich: w roku dywidendy odlicza się
+  podatek tylko do stawki z umowy, więc zwrot podatku pobranego ponad nią
+  nie podlega doliczeniu.
+- Interpretacja indywidualna Izby Skarbowej w Warszawie
+  IPPB2/415-1047/08-6/MG (31.10.2008): zwrot podatku szwajcarskiego od
+  dywidendy rozliczonej w PIT-36 dolicza się w PIT-36 za rok zwrotu.
 - W danych autora jeden zwrot wskazuje wiersz podatku zaksięgowany innego
   dnia; zmiana kursu nie rusza podatku do zapłaty.
 
@@ -67,6 +77,9 @@ się zatrzymuje (ADR-0006).
 - Raport roku z takim zwrotem pokazuje inny podatek pobrany u źródła;
   podatek do odliczenia zmienia się tylko wtedy, gdy pobrany podatek jest
   poniżej limitu z UPO.
+- `tests/test_calculator_failfast.py::TestRefundCrossYear` pokrywa zwrot
+  z kolejnego roku bez wpływu na podatek i zatrzymanie na zwrocie
+  odliczonej części.
 - `tests/test_calculator_failfast.py::TestRefundRate` pokrywa zwrot
   wskazujący dywidendę, zwrot wskazujący wiersz podatku, cofnięcie zwrotu
   i dodatkowe pobranie z innego dnia przy zwrocie powiązanym komentarzem.

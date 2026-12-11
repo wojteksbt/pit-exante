@@ -67,3 +67,20 @@ w zeznaniu za rok N+1 ręcznie, w razie wątpliwości z doradcą podatkowym.
   w poz. 46 PIT-38, od 2025 poz. 48)
 - Doliczenie zwrotu w roku jego otrzymania można zautomatyzować w future
   ADR (i superseduje 0006)
+
+## Dopisek 2026-12-11
+
+Zatrzymanie jest zawężone do zwrotu, który sięga odliczonej części
+podatku. Kalkulator odlicza podatek zapłacony za granicą tylko do limitu
+z UPO (ADR-0011), więc zwrot podatku pobranego ponad ten limit nie zwraca
+niczego, co odliczono, i art. 45 ust. 3a nie każe go doliczać (KIS
+0114-KDIP3-1.4011.797.2025.1.EC). Zwrot, który razem z innymi zwrotami za
+ten sam rok i kraj mieści się w nieodliczonej części podatku tego kraju
+w roku dywidendy, nie zmienia podatku; raport roku zwrotu wymienia go
+w osobnej linii. Zwrot, który ją przekracza, zatrzymuje kalkulator
+z regułą art. 45 ust. 3a. Żadne źródło nie wskazuje rubryki PIT-38 na to
+doliczenie; komunikat podaje sposoby spotykane dotąd: PIT-36 za rok zwrotu
+(Izba Skarbowa w Warszawie, IPPB2/415-1047/08-6/MG, przy dywidendzie
+rozliczonej w PIT-36), pomniejszenie podatku zapłaconego za granicą
+w części G PIT-38 za rok zwrotu (poz. 46, od 2025 poz. 48; przez analogię
+do KIS 0113-KDIPT2-3.4011.550.2026.2.SJ) albo interpretację indywidualną.

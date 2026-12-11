@@ -9,6 +9,7 @@ import pytest
 
 from pit_exante import calculator
 from pit_exante.models import UnknownCurrencyError
+from pit_exante.report import generate_year_report
 
 # Timestamps — use 2024 dates so any NBP lookup hits a stable epoch.
 # (get_rate is mocked in fixtures below, so the values are nominal.)
@@ -431,6 +432,71 @@ class TestRefundCrossYear:
         path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
         with pytest.raises(ValueError, match="Refund cross-year detected.*art. 45 ust. 3a"):
             calculator.calculate(path)
+
+    @staticmethod
+    def _later_refund(tmp_path, withheld, refund, link="parent", other=()):
+        paid = "2 shares ExD 2024-01-15 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD"
+        refund_row = {
+            "parent": {"parentUuid": "tax1", "symbolId": "AAPL.NASDAQ", "operationType": "TAX"},
+            "comment": {"operationType": "US TAX", "comment": f"Tax recalculation for {paid}"},
+        }[link]
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", comment=paid
+            ),
+            _txn(
+                uuid="tax1",
+                id=2,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum=f"-{withheld}",
+                parentUuid="div1",
+            ),
+            *other,
+            _txn(
+                uuid="refund1",
+                id=9,
+                timestamp=TS_2025_02_03,
+                valueDate="2025-02-03",
+                sum=refund,
+                **refund_row,
+            ),
+        ]
+        overrides = {"AAPL.NASDAQ": "STOCK", "MSFT.NASDAQ": "STOCK"}
+        return calculator.calculate(_write_run(tmp_path, txns, symbol_overrides=overrides))
+
+    @pytest.mark.parametrize("link", ["parent", "comment"])
+    def test_refund_of_tax_above_the_treaty_limit_changes_no_tax_and_is_listed(
+        self, tmp_path, stable_nbp_rate, link
+    ):
+        reports, _ = self._later_refund(tmp_path, withheld="30.0", refund="15.0", link=link)
+        by_year = {r.year: r for r in reports}
+        assert (by_year[2024].dividends_tax_paid_pln, by_year[2024].dividends_tax_to_deduct_pln) == (
+            Decimal("120.00"),
+            Decimal("60.00"),
+        )
+        assert (by_year[2025].dividend_events, by_year[2025].dividends_tax_to_pay_pln) == ([], Decimal("0"))
+        text = generate_year_report(by_year[2025], all_reports=reports)
+        assert "2025-02-03  AAPL.NASDAQ     15.0 USD: zwrot podatku pobranego w 2024 ponad limit UPO" in text
+        assert "KIS 0114-KDIP3-1.4011.797.2025.1.EC" in text
+
+    @pytest.mark.parametrize(("withheld", "refund"), [("30.0", "20.0"), ("15.0", "5.0")])
+    def test_refund_reaching_the_deducted_part_stops_with_the_ways_to_report_it(
+        self, tmp_path, stable_nbp_rate, withheld, refund
+    ):
+        with pytest.raises(
+            ValueError, match="art. 45 ust. 3a.*IPPB2/415-1047/08-6/MG.*poz. 48.*interpretation"
+        ):
+            self._later_refund(tmp_path, withheld=withheld, refund=refund)
+
+    def test_refund_of_an_excess_another_dividend_let_the_country_deduct_stops(
+        self, tmp_path, stable_nbp_rate
+    ):
+        untaxed = _txn(
+            uuid="div2", id=3, timestamp=TS_2024_01_15 + 3_600_000, symbolId="MSFT.NASDAQ", sum="100.0"
+        )
+        with pytest.raises(ValueError, match="art. 45 ust. 3a.*IPPB2/415-1047/08-6/MG"):
+            self._later_refund(tmp_path, withheld="30.0", refund="15.0", other=[untaxed])
 
     def test_refund_naming_a_payment_date_goes_to_that_dividend(self, tmp_path, stable_nbp_rate):
         txns = [

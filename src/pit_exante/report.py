@@ -717,6 +717,16 @@ def generate_year_report(
     )
     lines.append("")
 
+    if report.undeducted_tax_refunds:
+        lines.append("ZWROTY PODATKU U ŹRÓDŁA ZA WCZEŚNIEJSZE LATA (bez wpływu na podatek):")
+        for r in report.undeducted_tax_refunds:
+            lines.append(
+                f"  {r.date.isoformat()}  {r.symbol:<16}{r.amount} {r.currency}: zwrot podatku pobranego w "
+                f"{r.dividend_year} ponad limit UPO i nieodliczonego — nie dolicza się (art. 45 ust. 3a; "
+                f"KIS 0114-KDIP3-1.4011.797.2025.1.EC)"
+            )
+        lines.append("")
+
     if report.dividends_by_country:
         country_names = {"US": "USA", "CA": "Kanada", "SE": "Szwecja"}
 
