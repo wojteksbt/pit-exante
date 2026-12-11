@@ -44,6 +44,10 @@ sięga odliczonej części, zatrzymuje kalkulator, bo żadne źródło nie
 wskazuje rubryki PIT-38 na doliczenie (ADR-0006, dopisek 2026-12-11).
 Zwrot, którego komentarz wskazuje tylko rok podatkowy, porównuje się
 z nieodliczoną częścią po najwyższym kursie dywidend papieru z tego roku.
+Zwrot bez wcześniejszej dywidendy papieru na rachunku, w tym przeliczenie
+bez wskazanego papieru, idzie drogą ADR-0013: trafia do roku z
+`tax_years.json` jako ujemny podatek zapłacony za granicą, bez podziału na
+część odliczoną i nieodliczoną.
 
 ## Considered alternatives
 
