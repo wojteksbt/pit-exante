@@ -1142,8 +1142,8 @@ def _aggregate_by_year(
 
             below_upo = is_below_upo_threshold(country, events)
             if below_upo:
-                # Withholding at or below the treaty rate is deductible in full;
-                # capping it would only clip PLN rounding.
+                # Capping it in PLN would only clip rounding and the NBP rate
+                # differences between a dividend and its later tax rows.
                 c_to_deduct = min(c_paid, c_due)
             else:
                 c_to_deduct = min(c_paid, c_cap)

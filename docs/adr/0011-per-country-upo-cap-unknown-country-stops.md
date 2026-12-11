@@ -1,6 +1,6 @@
 # ADR-0011: Per-country UPO cap z tolerance 0.1pp; kraj bez wpisu zatrzymuje kalkulator
 
-**Status:** Accepted
+**Status:** Accepted; punkt „Tolerance 0.1pp” zastąpiony przez ADR-0015
 **Date:** 2026-12-10
 **Supersedes:** ADR-0004
 
@@ -33,8 +33,8 @@ alternatywę limitu 19%.
   Zaimplementowane w `calculator._aggregate_by_year`.
 - **Tolerance 0.1pp** — gdy efektywna stawka WHT, liczona w każdej walucie
   osobno, ≤ UPO + 0.1 percentage points, traktujemy jako "WHT pobrany na
-  poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji apply'ujemy
-  cap (UPO × dochód).
+  poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji kraj dostaje
+  limit: suma stawki UPO × dochód brutto w PLN jego dywidend.
 - **Kraj bez wpisu w `_COUNTRY_UPO_RATE` → `UnknownCountryError`** (ADR-0010).
   Kraj bez umowy dostaje wpis jawnie (stawka 19%), żeby brak wpisu nie
   oznaczał po cichu „brak umowy”.

@@ -26,8 +26,8 @@ PitFx convention się rozjeżdżają, default = PitFx (chyba że PitFx ewidentni
 narusza ustawę — wtedy ADR z uzasadnieniem).
 
 Roczne rozliczenia PitFx służą jako
-"oracle" — porównujemy nasze sumy z ich sumami; różnica > 1 grosz
-po ceil do PLN = bug do zbadania.
+"oracle" — porównujemy nasze sumy z ich sumami; każda różnica po
+zaokrągleniu do pełnych złotych = bug do zbadania.
 
 ## Considered alternatives
 
@@ -58,5 +58,5 @@ Największa różnica: 1 grosz w kwocie podatku do odliczenia w jednym roku
 - Pojedyncze ADR-y (0003, 0004, 0005) odwołują się do PitFx PDFs jako
   empirical anchor zamiast do ustawy.
 - Gdy w przyszłości pojawi się PitFx PDF dla nowego roku z rozbieżnością
-  > 1 PLN, traktujemy to jako bug do zbadania w kalkulatorze (nie jako
-  PitFx error).
+  po zaokrągleniu do pełnych złotych, traktujemy to jako bug do zbadania
+  w kalkulatorze (nie jako PitFx error).

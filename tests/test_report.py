@@ -185,7 +185,7 @@ class TestPerRowDeductSumsToCountryAggregate:
     def test_usa_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
         cd = r.dividends_by_country["US"]
-        rows = self._parse_country_table_deducts(text, "USA (US)")
+        rows = self._parse_country_table_deducts(text, "STANY ZJEDNOCZONE AMERYKI (US)")
         assert len(rows) > 0, "Expected at least one USA dividend row"
         per_row_sum = sum(rows, Decimal("0"))
         assert per_row_sum == cd.tax_to_deduct_pln, (
@@ -196,7 +196,7 @@ class TestPerRowDeductSumsToCountryAggregate:
     def test_canada_per_row_sum_equals_aggregate(self, report_2025):
         text, r = report_2025
         cd = r.dividends_by_country["CA"]
-        rows = self._parse_country_table_deducts(text, "Kanada (CA)")
+        rows = self._parse_country_table_deducts(text, "KANADA (CA)")
         assert len(rows) > 0, "Expected at least one Canada dividend row"
         per_row_sum = sum(rows, Decimal("0"))
         assert per_row_sum == cd.tax_to_deduct_pln, (
@@ -1395,3 +1395,56 @@ def test_a_dividend_only_country_cites_the_dividend_point_of_art_30a():
     )
     text = generate_year_report(report)
     assert "Powód: z tego kraju tylko dywidendy (art. 30a ust. 1 pkt 4)" in text
+
+
+class TestSummaryLines:
+    @pytest.mark.parametrize(("year", "row"), [(2023, "wiersz 2"), (2024, "wiersz 2"), (2025, "wiersz 1")])
+    def test_income_total_names_the_row_of_its_year(self, all_year_reports, year, row):
+        text = next(t for y, t, _ in all_year_reports if y == year)
+        assert f"PRZYCHÓD ŁĄCZNIE ({row}):" in text
+        assert "wiersz 1 + 3" not in text
+
+    @pytest.mark.parametrize(
+        "labels",
+        [
+            ("PRZYCHÓD ŁĄCZNIE", "KOSZTY ŁĄCZNIE", "DOCHÓD / STRATA", "PODATEK (19% od dochodu)"),
+            (
+                "DYWIDENDY BRUTTO",
+                "PODATEK POBRANY U ŹRÓDŁA",
+                "PODATEK POLSKI 19%",
+                "PODATEK DO ODLICZENIA",
+                "DO ZAPŁATY W POLSCE",
+            ),
+            ("     poz. 29 (Dochód art. 30b", "     poz. 30 (Podatek za granicą)"),
+        ],
+    )
+    def test_amounts_of_a_block_end_in_one_column(self, all_year_reports, labels):
+        for year, text, _ in all_year_reports:
+            ends = {line.index(" PLN") for line in text.splitlines() if line.startswith(labels)}
+            assert len(ends) <= 1, f"{year}: {labels[0]}… amounts end in columns {sorted(ends)}"
+
+
+class TestDividendCountryNames:
+    def test_every_treaty_country_has_a_name(self):
+        from pit_exante.country import _COUNTRY_UPO_RATE, COUNTRY_FULL_NAME
+
+        assert set(_COUNTRY_UPO_RATE) <= set(COUNTRY_FULL_NAME)
+
+    @staticmethod
+    def _irish_dividend_report() -> YearReport:
+        from pit_exante.models import CountryDividend
+
+        return YearReport(
+            year=2024,
+            dividends_income_pln=Decimal("400.00"),
+            dividends_by_country={"IE": CountryDividend(country="IE", income_pln=Decimal("400.00"))},
+        )
+
+    def test_dividend_country_is_named(self):
+        assert "Kraj: IRLANDIA (IE)\n" in generate_year_report(self._irish_dividend_report())
+
+    def test_a_country_without_a_name_shows_its_code(self, monkeypatch):
+        from pit_exante import country
+
+        monkeypatch.delitem(country.COUNTRY_FULL_NAME, "IE")
+        assert "Kraj: IE\n" in generate_year_report(self._irish_dividend_report())

@@ -247,3 +247,30 @@ class TestCsvRows:
 
         assert {r["Typ"] for r in rows} == {"sell", "fee", "rollover_cost", "dividend", "reimbursement"}
         assert {r["Konto"] for r in rows} == {"ABC1234"}
+
+
+class TestTreatyLimitInPln:
+    def test_deduction_stays_within_the_treaty_limit_when_rates_average_out(self):
+        from pit_exante.models import DividendEvent
+
+        def dividend(day: date, tax: str, rate: str) -> DividendEvent:
+            gross, withheld, nbp = Decimal("100"), Decimal(tax), Decimal(rate)
+            return DividendEvent(
+                date=day,
+                symbol="ACME.NYSE",
+                account_id="ABC1234",
+                gross_amount=gross,
+                gross_amount_pln=gross * nbp,
+                tax_withheld=withheld,
+                tax_withheld_pln=withheld * nbp,
+                currency="USD",
+                nbp_rate=nbp,
+                comment="",
+                country="US",
+            )
+
+        events = [dividend(date(2025, 3, 3), "10", "3.0"), dividend(date(2025, 9, 1), "20", "5.0")]
+        (report,) = calculator._aggregate_by_year([], events, set())
+
+        assert report.dividends_tax_paid_pln == Decimal("130.0")
+        assert report.dividends_tax_to_deduct_pln == Decimal("120.00")

@@ -45,7 +45,7 @@ RAZEM                                                   0,00        986,10      
 ══════════════════════════════════════════════════════════════════════
  SUMA PIT-38 (kontrola) — Rok 2025
 ══════════════════════════════════════════════════════════════════════
-PRZYCHÓD ŁĄCZNIE (wiersz 1 + 3):                  43 983,26 PLN
+PRZYCHÓD ŁĄCZNIE (wiersz 1):                      43 983,26 PLN
 KOSZTY ŁĄCZNIE:                                   40 028,93 PLN
 DOCHÓD / STRATA:                                   3 954,33 PLN
 PODATEK (19% od dochodu):                            751,00 PLN
@@ -96,13 +96,13 @@ RAZEM                                                 176,66          0,00      
  → PIT-38 sekcja G
 ══════════════════════════════════════════════════════════════════════
 
-DYWIDENDY BRUTTO (do wyliczenia poz. 47):                 497,51 PLN
+DYWIDENDY BRUTTO (do wyliczenia poz. 47):             497,51 PLN
 PODATEK POBRANY U ŹRÓDŁA (informacyjnie):             108,83 PLN
 PODATEK POLSKI 19%:                                    94,52 PLN  → poz. 47
 PODATEK DO ODLICZENIA (per-UPO cap):                   74,63 PLN  → poz. 48
 DO ZAPŁATY W POLSCE:                                   19,89 PLN  → poz. 49: 20,00 PLN po zaokrągleniu do pełnych złotych
 
-Kraj: Kanada (CA)
+Kraj: KANADA (CA)
   Brutto:       342,00 PLN | Podatek źródło:        85,50 PLN | Podatek PL 19%:        64,98 PLN | Do odliczenia:        51,30 PLN | Do zapłaty:        13,68 PLN
 
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -111,7 +111,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
 2025-04-15  MAPLE.TMX           126.00  CAD        342,00           85,50           64,98         51,30           51,30
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-Kraj: USA (US)
+Kraj: STANY ZJEDNOCZONE AMERYKI (US)
   Brutto:       155,51 PLN | Podatek źródło:        23,33 PLN | Podatek PL 19%:        29,54 PLN | Do odliczenia:        23,33 PLN | Do zapłaty:         6,21 PLN
 
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -235,7 +235,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
      poz. 7 (Kod):     IE
 
    Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
-     poz. 29 (Dochód art. 30b ust. 5a/5b):      1 397,95 PLN
+     poz. 29 (Dochód art. 30b ust. 5a/5b):       1 397,95 PLN
      poz. 30 (Podatek za granicą):                   0,00 PLN
         (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
      poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste
@@ -255,7 +255,7 @@ Data        Instrument          Brutto  Wal    Brutto PLN  Podatek źródło  Po
      poz. 7 (Kod):     US
 
    Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):
-     poz. 29 (Dochód art. 30b ust. 5a/5b):      3 728,30 PLN
+     poz. 29 (Dochód art. 30b ust. 5a/5b):       3 728,30 PLN
      poz. 30 (Podatek za granicą):                   0,00 PLN
         (typowo brak podatku u źródła od kapitałowych dla nierezydentów PL)
      poz. 31 (Dochód art. 30b ust. 5e/5f, waluty wirtualne): puste

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import nbp
 from .calculator import calculate
-from .models import UnknownInstrumentError
+from .models import UnknownInstrumentError, full_zloty
 from .report import write_reports
 
 # The types the calculator's stops are raised as. A bug raising one of them loses its traceback too,
@@ -99,7 +99,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"    PIT-38 tax (19%):  {report.pit38_tax:>12,.2f} PLN")
         print(f"    Dividends gross:   {report.dividends_income_pln:>12,.2f} PLN")
         print(f"    Div tax withheld:  {report.dividends_tax_paid_pln:>12,.2f} PLN")
-        print(f"    Div tax to pay:    {report.dividends_tax_to_pay_pln:>12,.2f} PLN")
+        to_pay = report.dividends_tax_to_pay_pln
+        print(f"    Div tax to pay:    {full_zloty(to_pay):>12,.2f} PLN (exactly {to_pay:,.2f})")
         for short in report.stock_short_sales:
             print(
                 f"    WARNING: stock short sale {short.symbol} {short.quantity} on {short.date} (see report)"

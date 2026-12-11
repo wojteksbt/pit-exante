@@ -54,3 +54,4 @@ place.
 - [ADR-0012 — Architektura calculator.py po grudniowych zmianach](0012-calculator-architecture-december.md) (zastępuje ADR-0008)
 - [ADR-0013 — Korekta podatku za inny rok podatkowy: rok wybierany jawnie](0013-recalculation-of-another-tax-year.md)
 - [ADR-0014 — Kurs NBP zwrotu podatku u źródła: kurs zwracanego podatku](0014-refund-rate-of-the-tax-returned.md)
+- [ADR-0015 — Pełne odliczenie podatku u źródła tylko, gdy każda dywidenda mieści się w stawce UPO](0015-treaty-rate-checked-per-dividend.md) (zastępuje punkt o tolerancji z ADR-0011)

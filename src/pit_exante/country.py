@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -37,10 +37,6 @@ COUNTRY_FULL_NAME: dict[str, str] = {
     "DE": "NIEMCY",
 }
 
-# When the effective withholding rate in each currency is at most the treaty
-# rate plus this tolerance, the whole withheld tax is deductible. A cap computed
-# in PLN would otherwise produce grosz-level "excess" that comes only from
-# different NBP rates on different dividend dates.
 UPO_RATE_TOLERANCE: Decimal = Decimal("0.001")
 
 
@@ -82,10 +78,21 @@ def upo_rate(country: str) -> Decimal:
 
 
 def is_below_upo_threshold(country: str, events: list[DividendEvent]) -> bool:
+    """Whether the country's whole withheld tax is deductible without the treaty cap in PLN (ADR-0015).
+
+    Every dividend must be withheld at most at the treaty rate plus UPO_RATE_TOLERANCE, or less than
+    a cent above it (the broker rounds small dividends up to the cent), and so must each currency's
+    total, which also takes in tax corrections booked without a dividend.
+    """
+    rate = upo_rate(country)
+    limit = rate + UPO_RATE_TOLERANCE
     gross: dict[str, Decimal] = {}
     paid: dict[str, Decimal] = {}
     for e in events:
         gross[e.currency] = gross.get(e.currency, Decimal("0")) + e.gross_amount
         paid[e.currency] = paid.get(e.currency, Decimal("0")) + e.tax_withheld
-    limit = upo_rate(country) + UPO_RATE_TOLERANCE
+        if e.gross_amount > 0 and e.tax_withheld > max(
+            e.gross_amount * limit, (e.gross_amount * rate).quantize(Decimal("0.01"), rounding=ROUND_UP)
+        ):
+            return False
     return bool(gross) and all(g > 0 and paid[c] / g <= limit for c, g in gross.items())

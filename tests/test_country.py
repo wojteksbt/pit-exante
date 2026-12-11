@@ -183,16 +183,23 @@ class TestIsBelowUpoThreshold:
         events = [self._ev("0.00", "0.00")]
         assert is_below_upo_threshold("US", events) is False
 
-    def test_aggregates_across_multiple_events(self):
-        # Mix of rows averaging to below-UPO → no cap branch
+    def test_a_dividend_above_the_treaty_rate_is_not_averaged_away(self):
         from pit_exante.country import is_below_upo_threshold
 
-        events = [
-            self._ev("100.00", "16.00"),  # 16% — above
-            self._ev("100.00", "13.00"),  # 13% — below
-        ]
-        # Average 14.5% < 15% → no cap branch
+        events = [self._ev("100.00", "16.00"), self._ev("100.00", "13.00")]
+        assert is_below_upo_threshold("US", events) is False
+
+    def test_the_brokers_rounding_to_the_cent_stays_within_the_treaty_rate(self):
+        from pit_exante.country import is_below_upo_threshold
+
+        events = [self._ev("0.13", "0.02"), self._ev("100.00", "15.00")]
         assert is_below_upo_threshold("US", events) is True
+
+    def test_several_currencies_within_the_treaty_rate(self):
+        from pit_exante.country import is_below_upo_threshold
+
+        events = [self._ev("540.00", "81.00", currency="CAD"), self._ev("220.00", "33.00", currency="USD")]
+        assert is_below_upo_threshold("CA", events) is True
 
     def test_rate_is_checked_in_each_currency_separately(self):
         from pit_exante.country import is_below_upo_threshold

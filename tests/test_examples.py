@@ -26,12 +26,12 @@ def test_transactions_match_the_generator():
     assert json.loads((EXAMPLES / "symbols.json").read_text()) == generate.symbols()
 
 
-@pytest.mark.parametrize("year", [2023, 2024, 2025])
-def test_sample_report_is_current(example_run, tmp_path, year):
+@pytest.mark.parametrize("name", ["pit_2023.txt", "pit_2024.txt", "pit_2025.txt", "pit_all.csv"])
+def test_sample_report_is_current(example_run, tmp_path, name):
     reports, _ = example_run
     write_reports(reports, tmp_path)
-    expected = (EXAMPLES / "output" / f"pit_{year}.txt").read_text(encoding="utf-8")
-    assert (tmp_path / f"pit_{year}.txt").read_text(encoding="utf-8") == expected, (
+    expected = (EXAMPLES / "output" / name).read_text(encoding="utf-8")
+    assert (tmp_path / name).read_text(encoding="utf-8") == expected, (
         "examples/output is stale: rerun `uv run pit-exante --transactions examples/transactions.json "
         "--output examples/output` and review the diff"
     )

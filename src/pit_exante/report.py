@@ -123,8 +123,12 @@ def _pit38_pitzg_count_position(year: int) -> int:
 
 
 def _country_full_name(code: str) -> str:
-    """The country's full name for PIT/ZG poz. 6."""
-    return COUNTRY_FULL_NAME[code]
+    return COUNTRY_FULL_NAME.get(code, code)
+
+
+def _country_label(code: str) -> str:
+    name = COUNTRY_FULL_NAME.get(code)
+    return f"{name} ({code})" if name else code
 
 
 def _papiery_header_destination(year: int) -> str:
@@ -499,7 +503,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
         lines.append(f"     poz. 7 (Kod):     {country}")
         lines.append("")
         lines.append("   Sekcja C.3 (DOCHODY ROZLICZANE W PIT-38):")
-        lines.append(f"     poz. 29 (Dochód art. 30b ust. 5a/5b):  {_fmt(dochod_pitzg)} PLN")
+        lines.append(f"     poz. 29 (Dochód art. 30b ust. 5a/5b):   {_fmt(dochod_pitzg)} PLN")
         if net < 0:
             lines.append(f"        (kraj zakończył rok stratą {_fmt(-net)} PLN — w PIT/ZG")
             lines.append("        deklarujemy DOCHÓD; straty zagranicznej nie wykazujemy → 0,00)")
@@ -571,7 +575,7 @@ def _render_pitzg_attachments(report: YearReport) -> list[str]:
                 f"  Dlatego Σ poz. 29 PIT/ZG nie uzgadnia się z poz. {pos_c['razem_dochod']}-{strata_pos} PIT-38."
             )
             if zeroed:
-                names = ", ".join(f"{_country_full_name(c)} ({c})" for c in zeroed)
+                names = ", ".join(_country_label(c) for c in zeroed)
                 lines.append("  Rozjazd jest tu dodatkowo powiększony o kraje wykazane wyżej jako 0,00")
                 lines.append("  — rok zamknięty stratą, a straty zagranicznej nie wykazujemy:")
                 lines.append(f"  {names}")
@@ -705,7 +709,8 @@ def generate_year_report(
     lines.append("═" * 70)
     lines.append(f" SUMA PIT-38 (kontrola) — Rok {report.year}")
     lines.append("═" * 70)
-    lines.append(f"PRZYCHÓD ŁĄCZNIE (wiersz 1 + 3):               {_fmt(report.pit38_income)} PLN")
+    row = "wiersz 1" if report.year >= _PIT38_W18_FIRST_YEAR else "wiersz 2"
+    lines.append(f"{f'PRZYCHÓD ŁĄCZNIE ({row}):':<47}{_fmt(report.pit38_income)} PLN")
     lines.append(f"KOSZTY ŁĄCZNIE:                                {_fmt(report.pit38_cost)} PLN")
     lines.append(f"DOCHÓD / STRATA:                               {_fmt(report.pit38_profit_loss)} PLN")
     lines.append(f"PODATEK (19% od dochodu):                      {_fmt(report.pit38_tax)} PLN")
@@ -722,7 +727,7 @@ def generate_year_report(
     lines.append("")
 
     lines.append(
-        f"DYWIDENDY BRUTTO (do wyliczenia poz. {pos_due}):           {_fmt(report.dividends_income_pln)} PLN"
+        f"DYWIDENDY BRUTTO (do wyliczenia poz. {pos_due}):       {_fmt(report.dividends_income_pln)} PLN"
     )
     lines.append(f"PODATEK POBRANY U ŹRÓDŁA (informacyjnie):       {_fmt(report.dividends_tax_paid_pln)} PLN")
     lines.append(
@@ -748,15 +753,12 @@ def generate_year_report(
         lines.append("")
 
     if report.dividends_by_country:
-        country_names = {"US": "USA", "CA": "Kanada", "SE": "Szwecja"}
-
         for country_code in sorted(report.dividends_by_country):
             cd = report.dividends_by_country[country_code]
-            country_name = country_names.get(country_code, country_code)
             events = cd.events
             c_to_pay = max(Decimal("0"), cd.tax_due_pln - cd.tax_to_deduct_pln)
 
-            lines.append(f"Kraj: {country_name} ({country_code})")
+            lines.append(f"Kraj: {_country_label(country_code)}")
             lines.append(
                 f"  Brutto: {_fmt(cd.income_pln)} PLN | Podatek źródło: {_fmt(cd.tax_paid_pln)} PLN | "
                 f"Podatek PL 19%: {_fmt(cd.tax_due_pln)} PLN | "

@@ -163,3 +163,26 @@ class TestStops:
 
         with pytest.raises(TypeError, match="bug"):
             cli.main(["--transactions", str(path), "--output", str(tmp_path / "out")])
+
+
+def test_summary_prints_the_dividend_tax_in_full_zloty(tmp_path, monkeypatch, capsys, nbp_state):
+    from pit_exante import nbp
+
+    examples = Path(__file__).parent.parent / "examples"
+    cache = tmp_path / "nbp_cache.json"
+    cache.write_bytes((examples / "nbp_cache.json").read_bytes())
+    monkeypatch.setattr(nbp, "_fetch_from_api", lambda currency, d: pytest.fail(f"network: {currency} {d}"))
+    cli.main(
+        [
+            "--transactions",
+            str(examples / "transactions.json"),
+            "--nbp-cache",
+            str(cache),
+            "--output",
+            str(tmp_path / "out"),
+            "--year",
+            "2023",
+        ]
+    )
+
+    assert "Div tax to pay:            8.00 PLN (exactly 8.15)" in capsys.readouterr().out
