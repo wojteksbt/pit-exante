@@ -644,6 +644,51 @@ class TestRefundCrossYear:
         with pytest.raises(ValueError, match="Refund cross-year detected.*no AAPL.NASDAQ dividends of 2023"):
             calculator.calculate(path)
 
+    def test_withholding_naming_an_earlier_tax_year_next_to_a_dividend_raises(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            *self._dividend("div1", 1, TS_2024_01_15, "2024-01-15"),
+            *self._dividend("div2", 3, TS_2025_02_03, "2025-02-03"),
+            _txn(
+                uuid="tax9",
+                id=9,
+                timestamp=TS_2025_02_03 + 30_000,
+                valueDate="2025-02-03",
+                operationType="US TAX",
+                sum="-2.0",
+                comment="TY2024 US TAX recalculation for AAPL.NASDAQ Income code:06",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="tax9.*AAPL.NASDAQ dividends of 2024, an earlier year"):
+            calculator.calculate(path)
+
+    def test_tax_row_with_a_symbol_naming_an_earlier_tax_year_is_not_matched_by_time(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            *self._later_refund_rows(withheld="30.0", refund="1.0")[:2],
+            *self._dividend("div2", 20, TS_2025_02_03, "2025-02-03"),
+            _txn(
+                uuid="refund1",
+                id=30,
+                timestamp=TS_2025_02_03 + 30_000,
+                valueDate="2025-02-03",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="2.0",
+                comment="TY2024 H2 US TAX recalculation for AAPL.NASDAQ Income code:06",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        year = {r.year: r for r in reports}[2025]
+        assert ([e.tax_withheld for e in year.dividend_events], len(year.undeducted_tax_refunds)) == (
+            [Decimal("7.5")],
+            1,
+        )
+
     def test_refund_naming_a_tax_year_goes_to_that_years_dividends(self, tmp_path, stable_nbp_rate):
         txns = [
             _txn(

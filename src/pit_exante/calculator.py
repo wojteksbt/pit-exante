@@ -533,6 +533,13 @@ def _later_year_withholding(t: Transaction, tx_date: date, what: str) -> ValueEr
     )
 
 
+def _names_earlier_year(t: Transaction, tx_date: date) -> bool:
+    stated = re.match(r"TY(\d{4})\b", t.comment or "") or re.search(
+        r"\bPD (\d{4})-\d{2}-\d{2}\b", t.comment or ""
+    )
+    return bool(stated) and int(stated.group(1)) < tx_date.year
+
+
 def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
     amount = abs(t.sum)
     if t.sum > 0:
@@ -579,7 +586,12 @@ def _handle_tax_withheld(
         tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
         return
 
-    if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
+    if (
+        t.operation_type == "TAX"
+        and not t.parent_uuid
+        and t.symbol_id
+        and not (t.sum > 0 and _names_earlier_year(t, tx_date))
+    ):
         matched = _match_tax_by_timestamp(t, -t.sum, to_pln(-t.sum, nbp_rate), dividend_txns_by_symbol)
         if matched is None:
             unlinked_tax_entries.append(t)
@@ -629,7 +641,7 @@ def _handle_tax_withheld(
     else:
         named_year = int(stated.group(1)) if stated else tx_date.year
 
-    if t.sum < 0 or named_year >= tx_date.year:
+    if named_year >= tx_date.year:
         sign_amount = tax_amount if t.sum < 0 else -tax_amount
         sign_pln = tax_pln if t.sum < 0 else -tax_pln
         matched = _match_tax_by_timestamp(
