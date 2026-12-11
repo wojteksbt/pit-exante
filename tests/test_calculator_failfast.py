@@ -108,6 +108,45 @@ class TestOverRefund:
         with pytest.raises(ValueError, match="Over-refund detected"):
             calculator.calculate(path)
 
+    @pytest.mark.parametrize(
+        "refund",
+        [
+            {
+                "operationType": "TAX",
+                "symbolId": "AAPL.NASDAQ",
+                "sum": "40.0",
+                "timestamp": TS_2024_01_15 + 2000,
+            },
+            {
+                "operationType": "US TAX",
+                "sum": "20.0",
+                "parentUuid": "div1",
+                "timestamp": TS_2024_01_15 + 2000,
+            },
+        ],
+        ids=["matched_by_time", "linked_by_parent"],
+    )
+    def test_refund_of_a_dividend_exceeding_its_withholding_raises(self, tmp_path, stable_nbp_rate, refund):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="tax1",
+                id=2,
+                timestamp=TS_2024_01_15 + 1000,
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="-15.0",
+                asset="USD",
+                parentUuid="div1",
+            ),
+            _txn(uuid="refund1", id=3, asset="USD", **refund),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="Over-refund detected: .*AAPL.NASDAQ dividend of 2024-01-15"):
+            calculator.calculate(path)
+
 
 class TestPlnDividendUnknownCountry:
     def test_pln_dividend_unknown_exchange_raises(self, tmp_path, stable_nbp_rate):
@@ -712,6 +751,29 @@ class TestTaxCorrectionWithoutADividend:
         path = _write_run(tmp_path, txns, symbol_overrides={"MAPLE.TMX": "STOCK"})
         reports, _ = calculator.calculate(path)
         assert [(e.symbol, e.country) for e in reports[0].dividend_events] == [("MAPLE.TMX", "CA")]
+
+    def test_refund_of_another_tax_year_with_dividends_only_in_another_account_stops(
+        self, tmp_path, stable_nbp_rate
+    ):
+        txns = [
+            _txn(
+                uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0", asset="USD"
+            ),
+            _txn(
+                uuid="refund-ty",
+                id=2,
+                timestamp=TS_2024_03_07,
+                valueDate="2024-03-07",
+                accountId="TEST0002.001",
+                operationType="US TAX",
+                sum="1.0",
+                asset="USD",
+                comment="TY2023 US TAX recalculation for AAPL.NASDAQ",
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        with pytest.raises(ValueError, match="refund-ty.*corrects tax year 2023"):
+            calculator.calculate(path)
 
     def test_correction_naming_no_paper_stops_unless_it_is_us_tax(self, tmp_path, stable_nbp_rate):
         txns = [

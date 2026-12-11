@@ -591,35 +591,7 @@ def _handle_tax_withheld(
         tax_to_dividend_map[t.uuid] = parent_div
         return
 
-    if t.sum > 0:
-        div_event = DividendEvent(
-            date=tx_date,
-            symbol=symbol,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=-t.sum,
-            tax_withheld_pln=to_pln(-t.sum, nbp_rate),
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment,
-            country=country_of(symbol, t.currency),
-        )
-    else:
-        div_event = DividendEvent(
-            date=tx_date,
-            symbol=symbol,
-            account_id=t.account_id,
-            gross_amount=Decimal("0"),
-            gross_amount_pln=Decimal("0"),
-            tax_withheld=tax_amount,
-            tax_withheld_pln=tax_pln,
-            currency=t.currency,
-            nbp_rate=nbp_rate,
-            comment=t.comment,
-            country=country_of(symbol, t.currency),
-        )
-    dividend_events.append(div_event)
+    dividend_events.append(_tax_correction(t, symbol, country_of(symbol, t.currency), nbp_rate, tax_years))
 
 
 def _parse_dividend_symbol_from_comment(comment: str) -> str | None:
@@ -873,6 +845,14 @@ def calculate(
                 f"{t.operation_type} {t.sum} {currency} for {t.symbol_id} on {tx_date.isoformat()} "
                 f"(uuid={t.uuid}) matches no dividend of {t.symbol_id} booked within a minute of it, "
                 f"so there is no dividend to deduct it from."
+            )
+
+    for div in dividend_events:
+        if div.gross_amount > 0 and div.tax_withheld < 0:
+            raise ValueError(
+                f"Over-refund detected: refunds of the tax withheld on the {div.symbol} dividend of "
+                f"{div.date.isoformat()} (account={div.account_id}) exceed it; it would become "
+                f"{div.tax_withheld} {div.currency}. Possible Exante data error — investigate."
             )
 
     save_cache_if_dirty()
