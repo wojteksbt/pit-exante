@@ -42,6 +42,8 @@ więc zwrot podatku pobranego ponad ten limit i nieodliczonego nie zmienia
 podatku: raport roku zwrotu wymienia go w osobnej linii. Zwrot, który
 sięga odliczonej części, zatrzymuje kalkulator, bo żadne źródło nie
 wskazuje rubryki PIT-38 na doliczenie (ADR-0006, dopisek 2026-12-11).
+Zwrot, którego komentarz wskazuje tylko rok podatkowy, porównuje się
+z nieodliczoną częścią po najwyższym kursie dywidend papieru z tego roku.
 
 ## Considered alternatives
 

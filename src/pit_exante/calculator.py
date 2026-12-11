@@ -467,13 +467,25 @@ class _LaterYearRefund:
 
 
 def _book_later_year_refunds(refunds: list[_LaterYearRefund], reports: list[YearReport]) -> None:
-    """A refund of tax withheld above the treaty limit and left undeducted changes no tax (ADR-0014)."""
+    """A refund of tax withheld above the treaty limit and left undeducted changes no tax; one returning deducted
+    tax, or more than was withheld, stops (ADR-0014)."""
     by_year = {r.year: r for r in reports}
     returned: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
+    refunded: dict[tuple[int, ...], Decimal] = defaultdict(Decimal)
     for refund in refunds:
         t = refund.row
+        if refund.dividends:
+            key = tuple(id(d) for d in refund.dividends)
+            refunded[key] += t.sum
+            if refunded[key] > sum(d.tax_withheld for d in refund.dividends):
+                raise ValueError(
+                    f"Over-refund detected: refund {t.sum} {t.currency} (uuid={t.uuid}) received "
+                    f"{refund.received.isoformat()}, with the earlier refunds of the same tax, exceeds the tax "
+                    f"withheld on {refund.what}. Possible Exante data error — investigate."
+                )
         country = refund.dividends[0].country if refund.dividends else "??"
-        paid = by_year[refund.year].dividends_by_country.get(country)
+        report = by_year.get(refund.year)
+        paid = report.dividends_by_country.get(country) if report else None
         undeducted = paid.tax_paid_pln - paid.tax_to_deduct_pln if paid else Decimal("0")
         returned[(refund.year, country)] += to_pln(t.sum, refund.rate)
         if returned[(refund.year, country)] > undeducted:
@@ -635,7 +647,7 @@ def _handle_tax_withheld(
     if stated and int(stated.group(1)) < tx_date.year:
         year = int(stated.group(1))
         of_year = [ev for _, ev in earlier if ev.date.year == year]
-        if of_year or not tax_year:
+        if earlier or not tax_year:
             rate = max((ev.nbp_rate for ev in of_year), default=nbp_rate)
             return _LaterYearRefund(t, tx_date, f"{symbol} dividends of {year}", year, of_year, rate)
     elif earlier:
@@ -831,6 +843,9 @@ def calculate(
                 )
                 if later_year_refund is not None:
                     later_year_refunds.append(later_year_refund)
+                    if later_year_refund.dividends:
+                        latest = max(later_year_refund.dividends, key=lambda d: d.date)
+                        tax_to_dividend_map[t.uuid] = (latest, later_year_refund.rate, True)
 
             case TaxCategory.SPLIT:
                 assert t.symbol_id is not None
