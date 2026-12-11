@@ -466,6 +466,17 @@ def _cross_year_refund(t: Transaction, tx_date: date, div: DividendEvent) -> Val
     )
 
 
+def _later_year_tax_row(t: Transaction, tx_date: date, div: DividendEvent) -> ValueError:
+    if t.sum > 0:
+        return _cross_year_refund(t, tx_date, div)
+    return ValueError(
+        f"{t.operation_type} {t.sum} {t.currency} booked {tx_date.isoformat()} (uuid={t.uuid}) changes the tax "
+        f"withheld on the {div.symbol} dividend of {div.date.isoformat()}, an earlier year. The PIT act names no "
+        f"year for an additional withholding: decide it with a tax adviser, book it by hand and take the row out of "
+        f"the transactions file."
+    )
+
+
 def _book_tax_row(div: DividendEvent, t: Transaction, rate: Decimal) -> None:
     amount = abs(t.sum)
     if t.sum > 0:
@@ -492,20 +503,19 @@ def _handle_tax_withheld(
     nbp_rate = get_rate(_require_currency(t), tx_date)
     tax_pln = to_pln(tax_amount, nbp_rate)
 
-    if t.parent_uuid and t.parent_uuid in dividend_by_uuid:
+    parent = None
+    if t.parent_uuid in dividend_by_uuid:
         div = dividend_by_uuid[t.parent_uuid]
-        if t.sum > 0 and div.date.year < tx_date.year:
-            raise _cross_year_refund(t, tx_date, div)
-        rate = div.nbp_rate if t.sum > 0 else nbp_rate
+        parent = (div, div.nbp_rate, False)
+    elif t.parent_uuid in tax_to_dividend_map:
+        parent = tax_to_dividend_map[t.parent_uuid]
+    if parent is not None:
+        div, parent_rate, parent_is_refund = parent
+        if div.date.year < tx_date.year:
+            raise _later_year_tax_row(t, tx_date, div)
+        rate = parent_rate if t.sum > 0 or parent_is_refund else nbp_rate
         _book_tax_row(div, t, rate)
         tax_to_dividend_map[t.uuid] = (div, rate, t.sum > 0)
-        return
-
-    if t.parent_uuid and t.parent_uuid in tax_to_dividend_map:
-        div, parent_rate, parent_is_refund = tax_to_dividend_map[t.parent_uuid]
-        if t.sum > 0 and div.date.year < tx_date.year:
-            raise _cross_year_refund(t, tx_date, div)
-        _book_tax_row(div, t, parent_rate if t.sum > 0 or parent_is_refund else nbp_rate)
         return
 
     if t.operation_type == "TAX" and not t.parent_uuid and t.symbol_id:
