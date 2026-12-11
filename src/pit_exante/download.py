@@ -98,6 +98,8 @@ def main(argv: list[str] | None = None) -> None:
 
     load_dotenv(Path(args.env_file))
     missing_vars = [v for v in ("EXANTE_API_KEY", "EXANTE_SECRET") if not os.environ.get(v)]
+    if not os.environ.get("EXANTE_ACCOUNT") and not os.environ.get("EXANTE_SUBACCOUNTS", "").strip():
+        missing_vars.append("EXANTE_ACCOUNT")
     if missing_vars:
         sys.exit(f"Missing {', '.join(missing_vars)} — set them in {args.env_file} (see .env.example)")
     headers = auth_headers(os.environ["EXANTE_API_KEY"], os.environ["EXANTE_SECRET"])

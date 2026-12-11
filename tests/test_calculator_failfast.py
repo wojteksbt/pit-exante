@@ -1559,3 +1559,129 @@ class TestRecalculationOfAnotherTaxYear:
     def test_recalculation_of_the_booking_year_needs_no_decision(self, tmp_path, stable_nbp_rate):
         events = self._run(tmp_path, comment="TY2024 US TAX recalculation")
         assert events == {2024: [(date(2024, 3, 7), Decimal("-2.50"))]}
+
+
+def test_a_split_applies_to_every_main_account_that_holds_the_paper(tmp_path, stable_nbp_rate):
+    day = 86_400_000
+
+    def bought(account, n):
+        return [
+            exante_row(
+                uuid=f"buy-{account}",
+                id=n,
+                accountId=account,
+                symbolId="SPLIT.NYSE",
+                operationType="TRADE",
+                sum="100",
+                transactionPrice="100",
+                asset="SPLIT.NYSE",
+                orderId=f"o-{account}",
+            ),
+            exante_row(
+                uuid=f"cash-{account}",
+                id=n + 1,
+                accountId=account,
+                symbolId="SPLIT.NYSE",
+                operationType="TRADE",
+                sum="-10000",
+                asset="USD",
+                orderId=f"o-{account}",
+            ),
+        ]
+
+    def split(account, n):
+        return exante_row(
+            uuid=f"split-{account}",
+            id=n,
+            accountId=account,
+            timestamp=TS_2025_02_03,
+            valueDate="2025-02-03",
+            symbolId="SPLIT.NYSE",
+            operationType="STOCK SPLIT",
+            sum="300",
+            asset="SPLIT.NYSE",
+            comment="Stock split 4 for 1",
+        )
+
+    sale = [
+        exante_row(
+            uuid="sell",
+            id=20,
+            accountId="BBB2222.001",
+            timestamp=TS_2025_02_03 + day,
+            valueDate="2025-02-04",
+            symbolId="SPLIT.NYSE",
+            operationType="TRADE",
+            sum="-100",
+            transactionPrice="30",
+            asset="SPLIT.NYSE",
+            orderId="o-sell",
+        ),
+        exante_row(
+            uuid="sell-cash",
+            id=21,
+            accountId="BBB2222.001",
+            timestamp=TS_2025_02_03 + day,
+            valueDate="2025-02-04",
+            symbolId="SPLIT.NYSE",
+            operationType="TRADE",
+            sum="3000",
+            asset="USD",
+            orderId="o-sell",
+        ),
+    ]
+    rows = (
+        bought("AAA1111.001", 1)
+        + bought("BBB2222.001", 3)
+        + [split("AAA1111.001", 10), split("BBB2222.001", 11)]
+        + sale
+    )
+    path = write_export(tmp_path, rows, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+
+    reports, _ = calculator.calculate(path, rates=stable_nbp_rate)
+
+    [sale_event] = [r for r in reports if r.year == 2025][0].papiery_wart_events
+    assert (sale_event.income_original, sale_event.cost_original) == (Decimal("3000"), Decimal("2500"))
+
+
+def test_a_split_without_a_value_date_is_applied_once(tmp_path, stable_nbp_rate):
+    rows = [
+        exante_row(
+            uuid="buy",
+            id=1,
+            symbolId="SPLIT.NYSE",
+            operationType="TRADE",
+            sum="10",
+            transactionPrice="100",
+            asset="SPLIT.NYSE",
+            orderId="o1",
+        ),
+        exante_row(
+            uuid="cash",
+            id=2,
+            symbolId="SPLIT.NYSE",
+            operationType="TRADE",
+            sum="-1000",
+            asset="USD",
+            orderId="o1",
+        ),
+    ] + [
+        exante_row(
+            uuid=f"split-{n}",
+            id=10 + n,
+            accountId=f"TEST0001.00{n}",
+            timestamp=TS_2025_02_03,
+            valueDate=None,
+            symbolId="SPLIT.NYSE",
+            operationType="STOCK SPLIT",
+            sum="5",
+            asset="SPLIT.NYSE",
+            comment="Stock split 2 for 1",
+        )
+        for n in (1, 2)
+    ]
+    path = write_export(tmp_path, rows, symbol_overrides={"SPLIT.NYSE": "STOCK"})
+
+    _, positions = calculator.calculate(path, rates=stable_nbp_rate)
+
+    assert sum(lot.quantity for lot in positions[("TEST0001", "SPLIT.NYSE")]) == Decimal("20")

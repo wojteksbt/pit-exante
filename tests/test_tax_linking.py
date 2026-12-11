@@ -271,3 +271,53 @@ def test_row_booked_just_before_its_dividend_is_booked_on_it_after_the_pass(tmp_
 
     (div,) = report.dividend_events
     assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("15.0"), Decimal("60.00"))
+
+
+def test_a_row_whose_parent_is_a_same_day_withholding_goes_to_that_dividend(tmp_path):
+    day = 86_400_000
+    comment = "10 shares ExD 2024-01-12 PD 2024-01-15 dividend AAPL.NASDAQ 100.00 USD"
+    rows = [
+        exante_row(uuid="div1", id=1, symbolId="AAPL.NASDAQ", sum="100.0"),
+        exante_row(
+            uuid="extra",
+            id=2,
+            timestamp=TS_2024_01_15 + day // 4,
+            operationType="US TAX",
+            sum="-15.0",
+            comment=comment,
+        ),
+        exante_row(
+            uuid="div2",
+            id=3,
+            timestamp=TS_2024_01_15 + 90 * day,
+            valueDate="2024-04-14",
+            symbolId="AAPL.NASDAQ",
+            sum="100.0",
+        ),
+        exante_row(
+            uuid="tax2",
+            id=4,
+            timestamp=TS_2024_01_15 + 90 * day,
+            valueDate="2024-04-14",
+            symbolId="AAPL.NASDAQ",
+            operationType="TAX",
+            sum="-15.0",
+            parentUuid="div2",
+        ),
+        exante_row(
+            uuid="refund",
+            id=5,
+            timestamp=TS_2024_01_15 + 100 * day,
+            valueDate="2024-04-24",
+            operationType="US TAX",
+            sum="15.0",
+            parentUuid="extra",
+            comment=comment,
+        ),
+    ]
+    path = write_export(tmp_path, rows, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+
+    (report,) = calculator.calculate(path, rates=StubRates())[0]
+
+    withheld = {d.date.isoformat(): d.tax_withheld for d in report.dividend_events}
+    assert withheld == {"2024-01-15": Decimal("0.0"), "2024-04-14": Decimal("15.0")}

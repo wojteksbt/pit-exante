@@ -660,10 +660,9 @@ type Decision = (
 
 @dataclass
 class DividendLedger:
-    """The dividends booked so far, in file order, indexed for the tax rows that follow them.
-
-    `events` also holds the tax corrections; `tax_rows` maps a booked tax row's uuid to its dividend,
-    the rate it was booked at and whether it was a refund, for a later row naming it as parent.
+    """The dividends booked so far and the tax corrections (`events`); `tax_rows` maps a booked tax row's
+    uuid to its dividend, the rate it was booked at and whether it was a refund, for a later row naming
+    it as parent.
     """
 
     events: list[DividendEvent] = field(default_factory=list)
@@ -709,7 +708,6 @@ def link(t: Transaction, ledger: DividendLedger, context: LinkContext) -> Decisi
 
 
 def _by_parent(t: Transaction, booked: date, rate: Decimal, ledger: DividendLedger) -> Decision | None:
-    """The dividend of the row's parent, a dividend or a tax row booked on one; None for no such parent."""
     if t.parent_uuid in ledger.by_uuid:
         div = ledger.by_uuid[t.parent_uuid]
         parent_rate, parent_is_refund = div.nbp_rate, False
@@ -728,10 +726,7 @@ def _by_parent(t: Transaction, booked: date, rate: Decimal, ledger: DividendLedg
 def _by_booking_time(
     t: Transaction, ledger: DividendLedger, symbol: str, max_delta_ms: int = 60_000
 ) -> DividendEvent | None:
-    """The dividend of `symbol` booked closest in time to the row, within the window.
-
-    Exante books a dividend and its tax within milliseconds of each other, under different valueDates.
-    """
+    """Exante books a dividend and its tax within milliseconds of each other, under different valueDates."""
     best_div = None
     best_delta = float("inf")
     for ts, div in ledger.by_symbol.get(symbol, []):
@@ -749,7 +744,6 @@ def _by_comment(
     ledger: DividendLedger,
     country_of: Callable[[str, str | None], str],
 ) -> Decision:
-    """A row with neither a parent nor a dividend booked with it, linked through the paper its comment names."""
     unlinked = _unlinked_message(t, booked)
     if not t.comment:
         return _Stop(
@@ -783,7 +777,6 @@ def _by_comment(
 def _by_paper(
     t: Transaction, symbol: str, booked: date, rate: Decimal, ledger: DividendLedger
 ) -> Decision | None:
-    """A row whose comment names a paper with dividends; None for a refund no dividend of it takes."""
     earlier = _earlier_dividends(t, symbol, ledger)
     named = _by_payment_date(t, earlier)
     stated = None if named is not None else _stated_year(t.comment)
@@ -822,7 +815,6 @@ def _earlier_dividends(
 
 
 def _by_payment_date(t: Transaction, earlier: list[tuple[int, DividendEvent]]) -> DividendEvent | None:
-    """The latest dividend whose comment carries the payment date (PD) the row's comment names."""
     payment = _PAYMENT_DATE.search(t.comment or "")
     named = [(ts, ev) for ts, ev in earlier if payment and payment.group(0) in ev.comment]
     return max(named, key=lambda x: x[0])[1] if named else None
@@ -850,7 +842,6 @@ def _by_stated_year(
     rate: Decimal,
     earlier: list[tuple[int, DividendEvent]],
 ) -> _LaterYearRefund | None:
-    """A refund whose comment names an earlier tax year returns tax on the paper's dividends of that year."""
     if not earlier:
         return None
     of_year = [ev for _, ev in earlier if ev.date.year == year]
@@ -888,7 +879,7 @@ def _unlinked_message(t: Transaction, booked: date) -> str:
 
 
 def book(t: Transaction, decision: Decision, ledger: DividendLedger, context: LinkContext) -> None:
-    """Carry out the decision `link` took for the row; the only place a tax row changes a dividend."""
+    """The only place a tax row changes a dividend."""
     match decision:
         case _AttachAtRate(div, rate):
             _book_tax_row(div, t, rate)
@@ -898,6 +889,7 @@ def book(t: Transaction, decision: Decision, ledger: DividendLedger, context: Li
             ledger.tax_rows[t.uuid] = (div, rate, t.sum > 0)
         case _AttachWithholding(div, rate):
             _add_tax(div, abs(t.sum), to_pln(abs(t.sum), rate))
+            ledger.tax_rows[t.uuid] = (div, rate, False)
         case _AttachRefund(div):
             _book_refund(div, t)
             ledger.tax_rows[t.uuid] = (div, div.nbp_rate, True)
@@ -1021,7 +1013,7 @@ def _split_rows(transactions: list[Transaction]) -> dict[tuple[str, str], list[T
     splits: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
     for t in transactions:
         if t.operation_type == "STOCK SPLIT" and t.symbol_id:
-            splits[(t.symbol_id, t.value_date.isoformat() if t.value_date else "")].append(t)
+            splits[(t.symbol_id, _effective_date(t).isoformat())].append(t)
     return splits
 
 
@@ -1035,11 +1027,7 @@ class _Books:
 
 
 class _EventPass:
-    """Each row once, in file order, with the open positions copied at each year's end.
-
-    A split or corporate action applies all its rows at the first of them; a tax row links to the dividends
-    booked before it.
-    """
+    """A split or corporate action applies all its rows at the first of them."""
 
     def __init__(self, inputs: _Inputs, indexes: _Indexes, rates: Rates) -> None:
         self.inputs = inputs
@@ -1119,22 +1107,19 @@ def _handle_split(
     processed_uuids: set[str],
 ) -> None:
     symbol = _require(t, t.symbol_id, "no symbolId")
-    comment = _require(t, t.comment, "no comment, so its ratio is unknown")
-    tx_date = _effective_date(t)
-    fifo_acct = main_account(t.account_id)
-
-    key = (symbol, tx_date.isoformat())
+    _require(t, t.comment, "no comment, so its ratio is unknown")
+    key = (symbol, _effective_date(t).isoformat())
     split_txns = splits.get(key, [t])
     for st in split_txns:
         processed_uuids.add(st.uuid)
 
-    new_for_old, old_shares = FifoEngine.parse_split_ratio(comment)
-    fifo.apply_split(
-        account_id=fifo_acct,
-        symbol=symbol,
-        new_for_old=new_for_old,
-        old_shares=old_shares,
-    )
+    first_by_account: dict[str, Transaction] = {}
+    for st in split_txns:
+        first_by_account.setdefault(main_account(st.account_id), st)
+    for account, row in first_by_account.items():
+        comment = _require(row, row.comment, "no comment, so its ratio is unknown")
+        new_for_old, old_shares = FifoEngine.parse_split_ratio(comment)
+        fifo.apply_split(account_id=account, symbol=symbol, new_for_old=new_for_old, old_shares=old_shares)
 
 
 def _dividend_event(
@@ -1229,7 +1214,6 @@ def _rollover_event(t: Transaction, category: TaxCategory, rates: Rates) -> TaxE
 
 
 def _classify_and_check(books: _Books, inputs: _Inputs) -> None:
-    """Stop on what the pass booked that no rule here covers; give each tax event its kind and each sale its country."""
     _check_refunds(books.ledger.events)
     for event in books.tax_events:
         event.kind = _classify_event_kind(event, inputs.symbols, inputs.overrides)
@@ -1254,8 +1238,6 @@ def _check_refunds(dividends: list[DividendEvent]) -> None:
 
 
 def _check_dividend(div: DividendEvent, inputs: _Inputs) -> None:
-    """A CFD paying a dividend, or a dividend on an unknown instrument or from an unknown country, needs a manual
-    decision; skipping it would file a wrong PIT."""
     if div.symbol == _US_TAX_RECALC:
         return
     try:

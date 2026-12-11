@@ -25,7 +25,6 @@ _MAX_FALLBACK_DAYS = 7
 # 4xx is NOT retried — 404 is a real signal of "no publication that day".
 _RETRY_DELAYS_S = (1, 2, 4)
 
-# PLN is handled by an early return in NbpRates.rate (rate 1, no API call).
 _VALID_NBP_CURRENCIES = frozenset({"USD", "EUR", "CAD", "SEK"})
 
 _API_CHANGED_NEXT_STEP = (
@@ -44,12 +43,6 @@ class NbpApi:
         self._last_request = 0.0
 
     def fetch(self, currency: str, d: date) -> Decimal | None:
-        """Returns None on 404 (no publication that day).
-
-        Stops if NBP returns a rate for a different date or currency
-        than requested (defensive — guards against silent corruption if NBP API
-        ever changes behavior).
-        """
         self._wait_a_second()
         url = _NBP_API.format(currency=currency.upper(), date=d.isoformat())
         req = Request(url, headers={"Accept": "application/json", "User-Agent": "pit-exante/1.0"})
@@ -147,7 +140,6 @@ class NbpRates:
                     f"Date {d} before NBP archive (started {_NBP_ARCHIVE_START_YEAR}). "
                     f"Check the transaction's date in the transactions file."
                 )
-            # First iteration (i=0) is already covered by primary_key check above.
             if i > 0:
                 step_key = f"{cur}_{d.isoformat()}"
                 if step_key in cache:
@@ -168,7 +160,8 @@ class NbpRates:
         )
 
     def save(self) -> None:
-        """Write the cache file if a rate was fetched; an existing file is swapped only for a complete new one."""
+        """Write the cache if rates were added; through a temporary file where the directory allows it,
+        so an interrupted write keeps the old file."""
         if not self._dirty or self._path is None or self._cache is None:
             return
         target = self._path.resolve()

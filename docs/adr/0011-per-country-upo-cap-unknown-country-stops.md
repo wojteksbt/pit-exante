@@ -30,7 +30,7 @@ alternatywę limitu 19%.
 
 - **Per-country cap** — `dividends_by_country` w `YearReport` agreguje
   dywidendy per ISO country code, cap apply'owany per-country.
-  Zaimplementowane w `calculator._aggregate_by_year`.
+  Zaimplementowane w `calculator._country_dividend`.
 - **Tolerance 0.1pp** — gdy efektywna stawka WHT, liczona w każdej walucie
   osobno, ≤ UPO + 0.1 percentage points, traktujemy jako "WHT pobrany na
   poziomie UPO" i odliczamy pełen WHT. Powyżej tej tolerancji kraj dostaje
@@ -78,7 +78,7 @@ Per-country UPO rates (`country._COUNTRY_UPO_RATE`):
 
 ## Consequences
 
-- Implementacja cap w `_aggregate_by_year` (calculator.py)
+- Implementacja cap w `_country_dividend` (calculator.py)
 - Per-country `CountryDividend` dataclass w `models.py` z `tax_paid_pln`,
   `tax_due_pln`, `tax_to_deduct_pln`
 - Report `dividends_by_country` w PIT-38 sekcji G — per-country breakdown

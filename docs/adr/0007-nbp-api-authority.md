@@ -30,7 +30,7 @@ do projektu.
 (`_easter`, `_polish_holidays`, `_is_business_day`, `_previous_business_day`,
 `_holidays_cache`).
 
-Nowa logika `get_rate(currency, transaction_date)`:
+Nowa logika `NbpRates.rate(currency, transaction_date)`:
 1. Jeśli currency == "PLN" → zwróć 1
 2. Validacja currency vs `_VALID_NBP_CURRENCIES` (USD, EUR, CAD, SEK)
 3. Sprawdź pre-2002 archive guard
@@ -39,7 +39,7 @@ Nowa logika `get_rate(currency, transaction_date)`:
 5. Cache key = "transaction_date - 1 calendar day" (deterministyczny,
    future runs hit cache immediately)
 
-`_fetch_from_api` validuje response (effectiveDate + currency code matchują
+`NbpApi.fetch` validuje response (effectiveDate + currency code matchują
 request) — defensywa przed ewentualną zmianą NBP API zwracającą "nearest
 available" zamiast 404.
 

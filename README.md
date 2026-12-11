@@ -130,7 +130,7 @@ src/pit_exante/
 ├── symbol_metadata.py # STOCK vs CFD per symbolType (+ manual overrides)
 ├── country.py         # kraj emitenta: giełda krajowa albo prefiks ISIN; stawki UPO
 ├── fifo.py            # Silnik FIFO z obsługą splitów i corporate actions
-├── calculator.py      # Etapy: wczytanie → indeksy → przebieg zdarzeń (FIFO, wiązanie podatku z dywidendą) → strażnicy → agregacja per rok (ADR-0017)
+├── calculator.py      # Etapy: wczytanie → indeksy → przebieg zdarzeń (FIFO, wiązanie podatku z dywidendą) → klasyfikacja i strażnicy → agregacja per rok
 ├── report.py          # Tekstowy raport per rok + CSV
 └── cli.py             # Entry point
 ```

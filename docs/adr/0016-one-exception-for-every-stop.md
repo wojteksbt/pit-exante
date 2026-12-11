@@ -20,9 +20,10 @@ którego nie da się odczytać, kurs NBP, którego nie da się ustalić — to
 `CalculationStopped` (`models.py`) albo jego podklasa (`UnknownCountryError`,
 `UnknownCurrencyError`, `UnknownInstrumentError`, `UnknownOperationTypeError`,
 `UnknownTypeError`). CLI łapie tylko ją i błędy plików (`OSError`); każdy
-inny wyjątek, także `ValueError`, pokazuje ślad stosu. Test pilnuje, że
-w `src/` nie ma `raise ValueError`/`RuntimeError`/`KeyError`, a testy
-zatrzymań sprawdzają klasę `CalculationStopped`.
+inny wyjątek, także `ValueError`, pokazuje ślad stosu. Testy pilnują, że
+`src/` nie rzuca wbudowanych wyjątków poza błędami plików
+i `AssertionError` (niezmiennik), że każda klasa wyjątku w `src/`
+dziedziczy po `CalculationStopped`, a testy zatrzymań sprawdzają tę klasę.
 
 ## Considered alternatives
 

@@ -23,7 +23,6 @@ _PIT38_W18_FIRST_YEAR = 2025
 
 
 def _fmt(amount: Decimal, width: int = 12) -> str:
-    """An amount the Polish way: decimal comma, thousands separated by a no-break space."""
     s = f"{amount:>{width},.2f}"
     return s.replace(",", "\u00a0").replace(".", ",")
 
@@ -807,9 +806,8 @@ def _render_dividend_country(country_code: str, cd: CountryDividend) -> list[str
             (e.gross_amount_pln * TAX_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
         )
         cap = (e.gross_amount_pln * country_upo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        # deduct_pln allocated by calculator.py greedy-by-date. Σ over
-        # events == cd.tax_to_deduct_pln by construction — no branch
-        # logic here, no per-row recomputation.
+        # deduct_pln allocated by calculator.py; Σ over events == cd.tax_to_deduct_pln
+        # by construction — no per-row recomputation here.
         if e.deduct_pln is None:
             raise AssertionError(f"calculator did not allocate deduct_pln to {e.symbol} on {e.date}")
         deduct = e.deduct_pln

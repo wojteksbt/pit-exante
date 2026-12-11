@@ -78,6 +78,13 @@ class TestMain:
 
         assert not (tmp_path / "data").exists()
 
+    def test_missing_account_exits_before_any_request(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(download.os, "environ", {"EXANTE_API_KEY": "k", "EXANTE_SECRET": "s"})
+        monkeypatch.setattr(download, "urlopen", lambda req, timeout: pytest.fail("no request expected"))
+
+        with pytest.raises(SystemExit, match="Missing EXANTE_ACCOUNT"):
+            download.main(["--data-dir", str(tmp_path / "data"), "--env-file", str(tmp_path / "none.env")])
+
     def test_empty_download_writes_nothing(self, tmp_path, monkeypatch):
         env = tmp_path / ".env"
         env.write_text("EXANTE_API_KEY=k\nEXANTE_SECRET=s\nEXANTE_ACCOUNT=ABC1234\n")

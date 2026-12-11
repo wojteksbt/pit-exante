@@ -55,5 +55,5 @@ place.
 - [ADR-0013 — Korekta podatku za inny rok podatkowy: rok wybierany jawnie](0013-recalculation-of-another-tax-year.md)
 - [ADR-0014 — Kurs NBP zwrotu podatku u źródła: kurs zwracanego podatku](0014-refund-rate-of-the-tax-returned.md)
 - [ADR-0015 — Pełne odliczenie podatku u źródła tylko, gdy każda dywidenda mieści się w stawce UPO](0015-treaty-rate-checked-per-dividend.md) (zastępuje punkt o tolerancji z ADR-0011)
-- [ADR-0016 — Każde zatrzymanie to `CalculationStopped`](0016-one-exception-for-every-stop.md) (zastępuje typy wyjątków z ADR-0010)
+- [ADR-0016 — Każde zatrzymanie to `CalculationStopped`](0016-one-exception-for-every-stop.md) (zastępuje typy wyjątków z ADR-0010 i ADR-0006)
 - [ADR-0017 — Architektura kalkulatora: etapy, wiązanie podatku jako decyzja, kursy z zewnątrz](0017-calculator-architecture-stages-and-linking.md) (zastępuje ADR-0012)

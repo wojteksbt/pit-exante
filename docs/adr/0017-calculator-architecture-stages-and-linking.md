@@ -6,23 +6,23 @@
 
 ## Context
 
-ADR-0012 opisał `calculator.py` jako jedną pętlę `match` w `calculate()`
-(274 linie), cztery słowniki dywidend zmieniane w trakcie wiązania
-wierszy podatku i `_handle_tax_withheld` (159 linii, kilkanaście wyjść),
-a klasę na słowniki odrzucił „na ten moment”, bo zmiana groziła regresją.
-Kursy NBP siedziały w zmiennych modułu `nbp`, a zatrzymania były zwykłymi
+ADR-0012 opisał `calculator.py` jako jedną pętlę `match` w `calculate()`,
+cztery słowniki dywidend zmieniane w trakcie wiązania wierszy podatku
+i `_handle_tax_withheld`, a klasę na słowniki odrzucił „na ten moment”,
+bo zmiana groziła regresją. Przed tą przebudową `calculate()` miało
+274 linie, a `_handle_tax_withheld` 159 linii i kilkanaście wyjść. Kursy
+NBP siedziały w zmiennych modułu `nbp`, a zatrzymania były zwykłymi
 `ValueError`/`RuntimeError`. Ten kształt utrudniał każdą następną zmianę
-przy nietypowym wierszu brokera i był pierwszym zarzutem każdego
-przeglądu kodu.
+przy nietypowym wierszu brokera.
 
 ## Decision
 
 - **Etapy `calculate()`:** wczytanie wejść → indeksy zleceń, splitów
   i akcji korporacyjnych → jeden przebieg zdarzeń w kolejności pliku →
-  strażnicy → agregacja. Słowniki dywidend i migawki pozycji na koniec
-  roku rosną w trakcie przebiegu, bo wiersz podatku widzi tylko dywidendy
-  zaksięgowane przed nim (wiersz zaksięgowany chwilę przed dywidendą jest
-  wiązany po przebiegu).
+  klasyfikacja zdarzeń i strażnicy → agregacja. Słowniki dywidend
+  i migawki pozycji na koniec roku rosną w trakcie przebiegu, bo wiersz
+  podatku widzi tylko dywidendy zaksięgowane przed nim (wiersz
+  zaksięgowany chwilę przed dywidendą jest wiązany po przebiegu).
 - **Wiązanie wiersza podatku:** `DividendLedger` trzyma dywidendy, ich
   indeksy, powiązane wiersze podatku, wiersze odroczone i zwroty
   z wcześniejszych lat. `link()` czyta ledger i zwraca decyzję, niczego
@@ -41,8 +41,7 @@ przeglądu kodu.
 ## Considered alternatives
 
 - **Zostawić kształt z ADR-0012** — skala danych się nie zmieniła, ale
-  każdy przegląd kodu kierował uwagę na `_handle_tax_withheld`, a każda
-  zmiana wiązania wymagała śledzenia czterech słowników zmienianych
+  każda zmiana wiązania wymagała śledzenia czterech słowników zmienianych
   w kilkunastu miejscach.
 - **Zbudować słowniki dywidend przed przebiegiem zdarzeń** — wiersz
   zaksięgowany przed swoją dywidendą znalazłby ją przez rodzica albo
@@ -50,10 +49,9 @@ przeglądu kodu.
 
 ## Empirical evidence
 
-Po każdym kroku przebudowy raporty autora, przykład z `examples/` i każdy
-eksport, który budują testy, dały te same zdarzenia, kwoty, kursy
-i komunikaty zatrzymań co przed nią; losowe porównania starego i nowego
-kodu na setkach tysięcy syntetycznych eksportów nie znalazły różnicy.
+Po każdym kroku przebudowy raporty autora i przykład z `examples/` dały
+te same wyniki co przed nią, a eksporty, które budują testy, te same
+zdarzenia, kwoty, kursy i komunikaty zatrzymań.
 
 ## Consequences
 
