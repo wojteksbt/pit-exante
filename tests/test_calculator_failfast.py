@@ -795,6 +795,36 @@ class TestTaxRowMatchedToADividendByTime:
         assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
 
 
+class TestRefundRate:
+    @pytest.mark.parametrize("parent", ["div1", "tax1"])
+    def test_a_later_refund_takes_the_rate_of_the_tax_it_returns(self, tmp_path, monkeypatch, parent):
+        monkeypatch.setattr(
+            calculator,
+            "get_rate",
+            lambda currency, d: Decimal("4.0") if d == date(2024, 1, 15) else Decimal("4.5"),
+        )
+        txns = [
+            _txn(uuid="div1", id=1, symbolId="AAPL.NASDAQ", operationType="DIVIDEND", sum="100.0"),
+            _txn(
+                uuid="tax1", id=2, symbolId="AAPL.NASDAQ", operationType="TAX", sum="-15.0", parentUuid="div1"
+            ),
+            _txn(
+                uuid="refund1",
+                id=3,
+                timestamp=TS_2024_03_07,
+                valueDate="2024-03-07",
+                symbolId="AAPL.NASDAQ",
+                operationType="TAX",
+                sum="5.0",
+                parentUuid=parent,
+            ),
+        ]
+        path = _write_run(tmp_path, txns, symbol_overrides={"AAPL.NASDAQ": "STOCK"})
+        reports, _ = calculator.calculate(path)
+        [div] = reports[0].dividend_events
+        assert (div.tax_withheld, div.tax_withheld_pln) == (Decimal("10.0"), Decimal("40.00"))
+
+
 class TestTaxCorrectionWithoutADividend:
     def test_correction_for_a_paper_without_dividends_goes_to_that_papers_country(
         self, tmp_path, stable_nbp_rate
