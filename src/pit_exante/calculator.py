@@ -425,7 +425,7 @@ def _recalculation_date(t: Transaction, tx_date: date, tax_years: dict[str, int]
         f"{corrected}: {t.comment!r}. A refund belongs to {tx_date.year}, the year it was received (art. 45 ust. 3a "
         f"of the PIT act); for an additional withholding the act names no year. Write the chosen year under its uuid "
         f"in tax_years.json next to the transactions file: {corrected} means correcting that return, which for a "
-        f"refund goes against art. 45 ust. 3a, {tx_date.year} keeps it in the year it was booked (ADR-0013)."
+        f"refund goes against art. 45 ust. 3a; {tx_date.year} keeps it in the year it was booked (ADR-0013)."
     )
 
 

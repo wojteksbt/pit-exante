@@ -614,7 +614,8 @@ def _render_pit36_inne_zrodla(report: YearReport) -> list[str]:
     if report.year < 2022:
         lines.append(f"    sprawdź, czy kwota wolna za {report.year} pokrywa tę kwotę.")
     elif total > Decimal("30000"):
-        lines.append("    kwota wolna pokrywa tylko 30 000 PLN; od nadwyżki liczy się podatek według skali.")
+        lines.append("    kwota wolna pokrywa tylko 30 000 PLN;")
+        lines.append("    od nadwyżki liczy się podatek według skali.")
     else:
         lines.append("    podatek od innych źródeł = 0 PLN (pełne pokrycie kwotą wolną).")
     lines.append("    Jeśli masz inne dochody na skali (PIT-11 z umowy, najem prywatny,")
