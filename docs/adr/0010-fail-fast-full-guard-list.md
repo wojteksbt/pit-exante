@@ -39,7 +39,7 @@ instrument bez metadanych daje `UnknownInstrumentError`, podklasę
 | Anomalia | Test |
 |---|---|
 | Zwrot podatku u źródła większy niż pobrany podatek | `TestOverRefund` |
-| Zwrot dotyczący dywidendy z poprzedniego roku (ADR-0006) | `TestRefundCrossYear` |
+| Zwrot, dodatkowe pobranie albo cofnięcie zwrotu dotyczące dywidendy z wcześniejszego roku, także gdy komentarz zwrotu wskazuje wcześniejszy rok (ADR-0006) | `TestRefundCrossYear` |
 | Dywidenda, sprzedaż albo korekta podatku bez dywidendy papieru z nieznanego kraju; kraj bez stawki UPO | `TestUnknownCountry`, `TestCountryFromIsin` |
 | Dywidenda na CFD/derywacie | `TestCfdDividendRaises` |
 | Instrument bez metadanych i bez override'u, nieznany `symbolType`, w tym opcje, futures i obligacje | `TestUnknownInstrumentRaises`, `TestUnknownSymbolTypeRaises`, `test_types_without_a_rule_of_their_own_raise` |

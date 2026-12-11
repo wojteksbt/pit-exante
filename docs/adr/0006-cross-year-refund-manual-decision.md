@@ -39,8 +39,7 @@ w zeznaniu za rok N+1 ręcznie, w razie wątpliwości z doradcą podatkowym.
   sprzeczne z art. 45 ust. 3a; do tego użytkownik mógł już złożyć PIT-N.
 - **Default = (B)** — automatic negative WHT w bieżącym roku.
   Odrzucone: kwota według kursu i limitu UPO roku N+1 zamiast kwoty
-  odliczonej w roku N. PitFx convention używa (A) dla małych wartości,
-  ale (B) dla dużych.
+  odliczonej w roku N.
 - **Per-period parsing z komentarza Exante** — gdy w comment jest
   "for tax period 2024-Q4", automatycznie księguj do roku z period.
   Odrzucone: rok z okresu to rok dywidendy, a art. 45 ust. 3a każe ująć
@@ -65,6 +64,6 @@ w zeznaniu za rok N+1 ręcznie, w razie wątpliwości z doradcą podatkowym.
 - Gdy pojawi się rzeczywisty refund cross-year, użytkownik musi usunąć
   go z `transactions.json` i doliczyć ręcznie w zeznaniu za rok zwrotu,
   dopóki kalkulator nie liczy doliczenia (także względem limitu UPO
-  w poz. 46)
+  w poz. 46 PIT-38, od 2025 poz. 48)
 - Doliczenie zwrotu w roku jego otrzymania można zautomatyzować w future
   ADR (i superseduje 0006)

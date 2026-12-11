@@ -68,4 +68,5 @@ się zatrzymuje (ADR-0006).
   podatek do odliczenia zmienia się tylko wtedy, gdy pobrany podatek jest
   poniżej limitu z UPO.
 - `tests/test_calculator_failfast.py::TestRefundRate` pokrywa zwrot
-  wskazujący dywidendę, zwrot wskazujący wiersz podatku i cofnięcie zwrotu.
+  wskazujący dywidendę, zwrot wskazujący wiersz podatku, cofnięcie zwrotu
+  i dodatkowe pobranie z innego dnia przy zwrocie powiązanym komentarzem.
