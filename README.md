@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml/badge.svg)](https://github.com/wojteksbt/pit-exante/actions/workflows/ci.yml)
 
-**A Polish capital-gains tax calculator for [Exante](https://exante.eu) broker accounts.** It downloads the full transaction history from the Exante API, converts every trade, dividend and fee to PLN at the central-bank (NBP) rate the law prescribes, matches lots FIFO, and writes per-year filing instructions for the PIT-38 return, its PIT/ZG attachments and PIT-36. The broker issues its own tax form (PIT-8C), but it does not give everything the return needs: foreign dividends are outside its scope, CFDs appear in it only from 2025, currency conversions come through the API as trades although they are not taxable, and the cost of a long-held position is converted at the NBP rate of the sale day instead of the purchase day — details below in Polish.
+**A Polish capital-gains tax calculator for [Exante](https://exante.eu) broker accounts.** It downloads the full transaction history from the Exante API, converts every trade, dividend and fee to PLN at the central-bank (NBP) rate the law prescribes, matches lots FIFO, and writes per-year filing instructions for the PIT-38 return, its PIT/ZG attachments and PIT-36.
+
+The broker issues its own tax form (PIT-8C), but it does not give everything the return needs: foreign dividends are outside its scope, CFDs appear in it only from 2025, currency conversions come through the API as trades although they are not taxable, and the cost of a long-held position is converted at the NBP rate of the sale day instead of the purchase day — details below in Polish.
 
 ```bash
 uv sync
@@ -12,7 +14,14 @@ uv run pytest
 
 The second line runs on a synthetic account in [`examples/`](examples/) — fictional instruments, real NBP rates, cached next to the data, so no broker account and no API calls — and writes the same reports as the committed sample, e.g. [`examples/output/pit_2025.txt`](examples/output/pit_2025.txt).
 
-Money is `Decimal`, rounded half-up per event; each FIFO lot keeps the rate of its own purchase day; and the calculator stops on anything it cannot classify with certainty — an unknown country, currency, operation type or instrument — instead of guessing ([ADR-0010](docs/adr/0010-fail-fast-full-guard-list.md)). Legal judgment calls are recorded, with the readings that were rejected, in [`docs/adr/`](docs/adr/).
+## Design highlights
+
+- **Stop rather than guess.** An unknown country, currency, operation type or instrument, an unpaired corporate action or a tax row it cannot place stops the run with the next step to take. Every stop is a `CalculationStopped`, which the CLI prints without a traceback ([ADR-0010](docs/adr/0010-fail-fast-full-guard-list.md), [ADR-0016](docs/adr/0016-one-exception-for-every-stop.md)).
+- **Money in `Decimal`.** Each PLN amount is rounded half-up per event, and each FIFO lot keeps the NBP rate of its own purchase day until it is sold.
+- **Tax rows linked, then booked.** `link()` decides which dividend a withholding-tax row belongs to — by its parent row, its comment, the payment date or the booking time — without changing anything; `book()` alone applies the decision. The decisions are a closed set of types the type checker checks for exhaustiveness ([ADR-0017](docs/adr/0017-calculator-architecture-stages-and-linking.md)).
+- **Offline tests.** NBP rates come from an injected `NbpRates` object, so tests run on stubs, and a fixture fails any test that reaches the NBP API.
+
+Legal judgment calls are recorded, with the readings that were rejected, in [`docs/adr/`](docs/adr/).
 
 The reports, the ADRs and the rest of this README are in Polish. Terms that also appear in code:
 
@@ -28,7 +37,7 @@ The reports, the ADRs and the rest of this README are in Polish. Terms that also
 
 ## How it was built
 
-The author wrote it with Claude Code, Anthropic's coding agent, as a pair programmer. The working rules: a bug fix comes with a test that reproduces the bug; a legal judgment call gets an ADR with the alternatives that were rejected; the yearly totals were checked against an independent tax-filing service's statements for four tax years ([ADR-0001](docs/adr/0001-pitfx-empirical-reference.md)); and before each filing the code runs against the author's own transaction history as a private regression suite, kept outside this repository.
+The author wrote it with Claude Code, Anthropic's coding agent, as a pair programmer. The working rules: a bug fix comes with a test that reproduces the bug; the yearly totals were checked against an independent tax-filing service's statements for four tax years ([ADR-0001](docs/adr/0001-pitfx-empirical-reference.md)); and before each filing the code runs against the author's own transaction history as a private regression suite, kept outside this repository. CI rejects commit messages with links to Claude sessions, which point to private conversations no reader can open.
 
 ## Co robi
 
@@ -73,8 +82,8 @@ Uzupełnij `.env`:
 ```
 EXANTE_API_KEY=...
 EXANTE_SECRET=...
-EXANTE_ACCOUNT=ABC1234           # Twoje główne konto
-EXANTE_SUBACCOUNTS=ABC1234.001,ABC1234.002  # opcjonalnie, jeśli masz subkonta
+EXANTE_ACCOUNT=ABC1234
+EXANTE_SUBACCOUNTS=ABC1234.001,ABC1234.002  # transakcje na subkontach: wszystkie, pobierane zamiast konta głównego
 ```
 
 ## Użycie
@@ -173,19 +182,21 @@ FIFO działa osobno per `(rachunek, instrument)` z normalizacją subkont do kont
 - **Autoconversion (EUR↔USD u brokera)** jest pomijana jako zdarzenie podatkowe — art. 24c dotyczy działalności gospodarczej. Komercyjne biura (np. PitFx) traktują ją jako zdarzenie kapitałowe. Skutek: nasz dochód kapitałowy może być nieco niższy/wyższy vs raport biura (rząd kilkudziesięciu PLN/rok dla typowej aktywności).
 - **Rounding:** każda pozycja PLN kwantowana do 1 grosza (`ROUND_HALF_UP`) na poziomie zdarzenia. Podatek u źródła kraju odliczany bez limitu UPO w PLN tylko, gdy każda dywidenda jest pobrana najwyżej po stawce UPO (+0,1 pp albo zaokrąglenie brokera do centa) — ADR-0015. Końcowe sumy w `pit_YYYY.txt` mogą różnić się od raportu biura o pojedyncze grosze.
 
-### Scenariusze obsłużone częściowo albo wcale (każdy punkt mówi, czy zatrzymuje kalkulator)
+### Scenariusze obsłużone częściowo albo wcale
 
-- **Podatek u źródła zaksięgowany w innym roku niż dywidenda** (ADR-0006, ADR-0013):
-  - zwrot podatku pobranego ponad limit UPO, a więc nieodliczonego w poz. 46 PIT-38 (od 2025 poz. 48), **nie zatrzymuje** — raport roku zwrotu wymienia go jako informację (KIS 0114-KDIP3-1.4011.797.2025.1.EC);
-  - zwrot sięgający odliczonej części zatrzymuje: art. 45 ust. 3a ustawy o PIT każe ją doliczyć w zeznaniu za rok otrzymania zwrotu, bez korekty zeznania za rok dywidendy (NSA II FSK 2417/16), ale żadne źródło nie wskazuje na to rubryki PIT-38; komunikat podaje sposoby spotykane dotąd;
-  - dodatkowe pobranie albo cofnięcie zwrotu powiązane z dywidendą z wcześniejszego roku albo z komentarzem wskazującym wcześniejszy rok zatrzymuje, bo ustawa nie wskazuje dla niego roku; wiersz `TAX` z symbolem papieru, bez wiersza-rodzica, zaksięgowany w ciągu minuty od dywidendy trafia jednak do niej jak zwykłe pobranie, bez względu na rok w komentarzu;
-  - przeliczenie, którego komentarz wskazuje inny rok podatkowy albo datę wypłaty z innego roku (np. „TY2023 … recalculation” zaksięgowane w 2024), dla papieru bez dywidendy w pliku, dla wiersza `US TAX` bez wskazanego papieru albo jako zwrot dla papieru bez wcześniejszej dywidendy na rachunku, zatrzymuje, dopóki wybrany rok nie trafi do `tax_years.json` — dla zwrotu właściwy jest rok otrzymania, dla dodatkowego pobrania ustawa roku nie wskazuje;
-  - zwrot, którego komentarz wskazuje wcześniejszy rok podatkowy albo dywidendę zaksięgowaną we wcześniejszym roku, nie jest dopasowywany po czasie do dywidendy z roku zaksięgowania: z wcześniejszą dywidendą papieru na rachunku idzie drogą dwóch pierwszych punktów (a bez dywidendy wskazanego roku zatrzymuje), bez niej — drogą `tax_years.json`.
-- **REIMBURSEMENT-podobne operationType** (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) — zatrzymują kalkulator jako nieznany typ. Reguła ADR-0009 (REIMBURSEMENT → PIT-36 inne źródła) NIE rozciąga się automatycznie: trzeba ocenić ekonomiczną zbieżność i albo dodać typ do `classifier.py` jako alias REIMBURSEMENT, albo wprowadzić odrębną regułę.
-- **CFD wypłacający dywidendę** — fail-fast (manualna decyzja czy traktować jako derywat-z-przychodem-okresowym czy SECURITY).
-- **Corporate action inna niż reverse split** (przejęcie za gotówkę, spin-off, fuzja) — fail-fast; każdy taki typ wymaga własnej reguły. Reverse split, który usuwa inną liczbę akcji niż jest na rachunku, też zatrzymuje kalkulator.
-- **Podatek u źródła bez dywidendy** — wiersz `TAX`/`US TAX`, którego nie da się powiązać z dywidendą (bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty) — fail-fast. Korekta bez dywidendy, która wskazuje papier, trafia do kraju tego papieru, a wiersz `US TAX` — do USA; korekta, która nie jest `US TAX` i nie wskazuje papieru, albo wskazuje papier z nieznanego kraju, zatrzymuje kalkulator.
-- **Opcje, futures, obligacje** (`symbolType` `OPTION`, `FUTURE`, `BOND`) — fail-fast jako nieznany typ: wykonanie i wygaśnięcie opcji, dzienne rozliczenie futures i narosłe odsetki obligacji nie mają w kalkulatorze reguły.
+| Sytuacja | Co robi kalkulator | Co zrobić | ADR |
+|---|---|---|---|
+| Zwrot podatku u źródła pobranego ponad limit UPO, a więc nieodliczonego w poz. 46 PIT-38 (od 2025 poz. 48), zaksięgowany w roku późniejszym niż dywidenda | **liczy dalej**; raport roku zwrotu wymienia go jako informację | nic | 0006, 0013 |
+| Zwrot sięgający odliczonej części podatku, zaksięgowany w roku późniejszym niż dywidenda | **zatrzymuje**: art. 45 ust. 3a ustawy o PIT każe doliczyć tę część w zeznaniu za rok otrzymania zwrotu, bez korekty zeznania za rok dywidendy, ale żadne źródło nie wskazuje na to rubryki PIT-38 | wybrać jeden ze sposobów spotykanych dotąd, które podaje komunikat | 0006, 0013 |
+| Dodatkowe pobranie albo cofnięcie zwrotu powiązane z dywidendą z wcześniejszego roku albo z komentarzem wskazującym wcześniejszy rok | **zatrzymuje**; wiersz `TAX` z symbolem papieru, bez wiersza-rodzica, zaksięgowany w ciągu minuty od dywidendy trafia jednak do niej jak zwykłe pobranie, bez względu na rok w komentarzu | według komunikatu | 0006, 0013 |
+| Przeliczenie, którego komentarz wskazuje inny rok podatkowy albo datę wypłaty z innego roku (np. „TY2023 … recalculation” zaksięgowane w 2024); przeliczenie dla papieru bez dywidendy w pliku; wiersz `US TAX` bez wskazanego papieru; zwrot dla papieru bez wcześniejszej dywidendy na rachunku | **zatrzymuje** | wpisać rok do `tax_years.json`: dla zwrotu właściwy jest rok otrzymania, dla dodatkowego pobrania ustawa roku nie wskazuje | 0006, 0013 |
+| Zwrot, którego komentarz wskazuje wcześniejszy rok podatkowy albo dywidendę zaksięgowaną we wcześniejszym roku | nie dopasowuje go po czasie do dywidendy z roku zaksięgowania; z wcześniejszą dywidendą papieru na rachunku idzie drogą dwóch pierwszych wierszy (bez dywidendy wskazanego roku **zatrzymuje**), bez niej — drogą `tax_years.json` | jak w wierszach wyżej | 0006, 0013 |
+| Wiersz `TAX`/`US TAX`, którego nie da się powiązać z dywidendą: bez rodzica i bez komentarza, dodatkowy podatek bez dywidendy z tego dnia, wiersz `TAX` papieru bez jego dywidendy w ciągu minuty | **zatrzymuje**; korekta bez dywidendy, która wskazuje papier, trafia do kraju tego papieru, a wiersz `US TAX` — do USA; korekta, która nie jest `US TAX` i nie wskazuje papieru, **zatrzymuje** | według komunikatu | 0010 |
+| `operationType` podobny do REIMBURSEMENT (`ADJUSTMENT`, `CORRECTION`, `REBATE`, `COMPENSATION`) | **zatrzymuje** jako nieznany typ | ocenić ekonomiczną zbieżność i dodać typ do `classifier.py` jako alias REIMBURSEMENT albo wprowadzić odrębną regułę | 0009 |
+| CFD wypłacający dywidendę | **zatrzymuje** | zdecydować, czy to derywat z przychodem okresowym, czy papier wartościowy | — |
+| Corporate action inna niż reverse split (przejęcie za gotówkę, spin-off, fuzja); reverse split, który usuwa inną liczbę akcji niż jest na rachunku | **zatrzymuje** | każdy taki typ wymaga własnej reguły | — |
+| Split akcji przy otwartej pozycji krótkiej | dzieli tylko pozycje długie; pozycja krótka zostaje w liczbie akcji sprzed splitu | rozliczenie jej odkupu sprawdzić ręcznie | — |
+| Opcje, futures, obligacje (`symbolType` `OPTION`, `FUTURE`, `BOND`) | **zatrzymuje** jako nieznany typ: wykonanie i wygaśnięcie opcji, dzienne rozliczenie futures i narosłe odsetki obligacji nie mają reguły | — | — |
 
 ### Inne
 
